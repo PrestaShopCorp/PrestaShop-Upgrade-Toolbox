@@ -1,0 +1,17 @@
+# Schema probes read by scripts/hop_check.py after a hop: one change the target version's own
+# upgrade files make, read back from the database. A hop that exits 0 but skipped its migrations
+# leaves the version key right and this change missing.
+#
+# Columns (tab-separated):
+#   since     the version whose upgrade file makes the change (autoupgrade upgrade/sql/<v>.sql)
+#   until     the version that undoes it, or - ; the probe runs when since <= target < until
+#   name      what is checked, in a few words
+#   sql       one query, one value; {prefix} is the table prefix
+#   expected  exact text, or ~regex matched against the whole value
+#
+# Every hop needs at least one probe from its own branch (1.7.8, 8.2, 9.2…). Add a row for another
+# branch from that release's upgrade file — never from memory.
+since	until	name	sql	expected
+1.7.8.0	-	feature_flag table created	SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{prefix}feature_flag'	1
+8.2.2	-	product_shop index shop_tax	SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{prefix}product_shop' AND INDEX_NAME = 'shop_tax' AND SEQ_IN_INDEX = 1	1
+9.2.0	-	product.condition accepts open_box	SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{prefix}product' AND COLUMN_NAME = 'condition'	~.*'open_box'.*

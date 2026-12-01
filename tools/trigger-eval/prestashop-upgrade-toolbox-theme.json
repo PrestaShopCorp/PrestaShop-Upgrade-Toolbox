@@ -1,0 +1,102 @@
+[
+  {
+    "query": "on migre une boutique prestashop 1.6 vers presta 9 et le client veut garder exactement le même design qu'avant, comment je fais ?",
+    "should_trigger": true
+  },
+  {
+    "query": "après la migration en 9 la boutique a le thème par défaut, comment je remets le look de l'ancien site ?",
+    "should_trigger": true
+  },
+  {
+    "query": "le thème de ma 1.7 ne marche pas sur prestashop 9, il faut le refaire à l'identique, par où je commence ?",
+    "should_trigger": true
+  },
+  {
+    "query": "reproduis le header, le menu et le footer de mon ancienne boutique 1.6 sur le nouveau presta 9",
+    "should_trigger": true
+  },
+  {
+    "query": "je veux un thème enfant de hummingbird qui ressemble à mon ancien site prestashop",
+    "should_trigger": true
+  },
+  {
+    "query": "fais-moi des maquettes html des pages de mon ancien presta pour que le marchand valide avant qu'on code le thème",
+    "should_trigger": true
+  },
+  {
+    "query": "comment je récupère les couleurs et les polices de mon ancienne boutique pour le nouveau thème presta 9 ?",
+    "should_trigger": true
+  },
+  {
+    "query": "la page produit de ma boutique migrée ne ressemble pas du tout à l'ancienne, le bouton ajouter au panier est bleu",
+    "should_trigger": true
+  },
+  {
+    "query": "le marchand trouve que le nouveau site migré ne ressemble pas assez à l'ancien, comment je fais une passe de finition ?",
+    "should_trigger": true
+  },
+  {
+    "query": "mon ancien thème prestashop 1.6 était un thème acheté, est-ce que je peux le refaire sur la 9 ?",
+    "should_trigger": true
+  },
+  {
+    "query": "j'ai une vieille boutique prestashop 1.6 chez un client, il veut passer en presta 9, par où je commence ?",
+    "should_trigger": false
+  },
+  {
+    "query": "peux-tu auditer les modules et les overrides de mon prestashop avant qu'on migre ?",
+    "should_trigger": false
+  },
+  {
+    "query": "je dois choisir entre un upgrade en place et une réinstall propre pour passer mon presta de 1.6 à 8, aide moi à trancher",
+    "should_trigger": false
+  },
+  {
+    "query": "l'audit est fait, on part sur une install neuve : comment je reprends les commandes et les factures ?",
+    "should_trigger": false
+  },
+  {
+    "query": "comment je transplante les données de la 1.6 dans mon presta 9 fraîchement installé ?",
+    "should_trigger": false
+  },
+  {
+    "query": "après la migration est-ce que les mots de passe de mes clients vont encore marcher ?",
+    "should_trigger": false
+  },
+  {
+    "query": "comment je m'assure que les URLs SEO ne vont pas bouger après la migration de mon prestashop ?",
+    "should_trigger": false
+  },
+  {
+    "query": "j'ai refait le front de ma boutique, comment je vérifie que je n'ai rien perdu par rapport à l'ancien site ?",
+    "should_trigger": false
+  },
+  {
+    "query": "des liens ont disparu du menu après la refonte, comment je les détecte automatiquement ?",
+    "should_trigger": false
+  },
+  {
+    "query": "il me faut un go/no-go avant de basculer le DNS, qu'est-ce que je vérifie ?",
+    "should_trigger": false
+  },
+  {
+    "query": "aide-moi à écrire un thème pour ma boutique shopify",
+    "should_trigger": false
+  },
+  {
+    "query": "je lance une nouvelle boutique prestashop, propose-moi un design moderne pour vendre des bougies",
+    "should_trigger": false
+  },
+  {
+    "query": "on profite de la migration pour faire une refonte complète avec une nouvelle charte graphique",
+    "should_trigger": false
+  },
+  {
+    "query": "crée-moi un nouveau module PrestaShop pour afficher un bandeau promotionnel en haut du site",
+    "should_trigger": false
+  },
+  {
+    "query": "mon thème woocommerce casse sur mobile, tu peux corriger le css ?",
+    "should_trigger": false
+  }
+]

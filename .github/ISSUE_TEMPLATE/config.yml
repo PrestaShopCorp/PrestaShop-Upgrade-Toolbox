@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question
+    url: https://github.com/PrestaShopCorp/PrestaShop-Upgrade-Toolbox/discussions
+    about: Questions about using the toolbox on a migration belong in Discussions.
+  - name: Report a security vulnerability
+    url: https://github.com/PrestaShopCorp/PrestaShop-Upgrade-Toolbox/security/advisories/new
+    about: Please report security issues privately, never in a public issue.
+  - name: Bug in PrestaShop itself
+    url: https://github.com/PrestaShop/PrestaShop/issues
+    about: Issues in PrestaShop core belong to the PrestaShop project.

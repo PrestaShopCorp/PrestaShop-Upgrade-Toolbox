@@ -1,0 +1,28 @@
+# Functional perimeter of a shop, as SETS — captured with capture-sets.py before and after every hop
+# of the upgrade chain, then compared with state_diff.py compare (one decision per change).
+#
+# Why sets and not hashes: the question is never "did the perimeter change?" — across an upgrade it
+# always does. It is "WHAT appeared, WHAT disappeared, and who decided it". Only a set difference
+# can answer that.
+#
+# Portable on purpose: every table and column read here exists from 1.6 to 9 (`<prefix>_module`
+# with name/active/version, `_module_shop`, `_hook_module`, `_hook`, `_configuration`). Entries are
+# `|`-separated so a decision glob can target one field: `somemodule|*` covers any state and version.
+#
+# The switches listed are the global ones that silently cut a whole subsystem: overrides, non-native
+# modules, URL rewriting, the checkout process type, the mail method, the template caches. A hop
+# that flips one of them changes the behaviour of every page without changing a single module.
+# Extend the list per shop; never shorten it to make a diff go away.
+#
+# Carriers are rows of `<prefix>_carrier`, not hook attachments: no hook names them reliably across
+# versions, and most carriers are no module at all. Each one is keyed by `id_reference`, which
+# survives every edit (an edit writes a new id_carrier and marks the old row deleted) and every
+# upgrade hop — measured identical on a real 1.6 and on the 9.2 it was carried to. The module
+# column is the carrier module's name, or `-`. Deleted rows are kept, with the state `deleted`, so
+# the set is never empty (rows are only ever soft-deleted); the gate of step 02 reads the
+# `enabled` ones with `state_diff.py expect --set carriers --filter *?enabled`.
+modules	SELECT CONCAT(name, '|', IF(active = 1, 'on', 'off'), '|', IFNULL(version, '')) FROM @P@module
+module_shops	SELECT CONCAT(m.name, '|shop', ms.id_shop) FROM @P@module_shop ms JOIN @P@module m ON m.id_module = ms.id_module
+hook_modules	SELECT CONCAT(h.name, '|', m.name, '|shop', hm.id_shop) FROM @P@hook_module hm JOIN @P@hook h ON h.id_hook = hm.id_hook JOIN @P@module m ON m.id_module = hm.id_module
+carriers	SELECT CONCAT(id_reference, '|', name, '|', IF(is_module = 1, IFNULL(NULLIF(external_module_name, ''), '?'), '-'), '|', IF(deleted = 1, 'deleted', IF(active = 1, 'enabled', 'disabled'))) FROM @P@carrier
+global_switches	SELECT CONCAT(name, '|shop', IFNULL(id_shop, 0), '=', IFNULL(value, 'NULL')) FROM @P@configuration WHERE name IN ('PS_DISABLE_OVERRIDES', 'PS_DISABLE_NON_NATIVE_MODULE', 'PS_SHOP_ENABLE', 'PS_REWRITING_ON', 'PS_CANONICAL_REDIRECT', 'PS_SSL_ENABLED', 'PS_SSL_ENABLED_EVERYWHERE', 'PS_ORDER_PROCESS_TYPE', 'PS_MAIL_METHOD', 'PS_SMARTY_CACHE', 'PS_SMARTY_FORCE_COMPILE', 'PS_CSS_THEME_CACHE', 'PS_JS_THEME_CACHE')

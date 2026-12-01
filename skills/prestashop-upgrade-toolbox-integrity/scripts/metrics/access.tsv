@@ -1,0 +1,53 @@
+# Back-office access: employees, profiles, permissions, web-service accounts.
+# Format: <name><TAB><SQL>.  Placeholder: @P@ table prefix.
+#
+#!scope target-only
+#!min-version 1.7.7
+# ^ enforced by capture-metrics.py, which requires --side and refuses the wrong one:
+#   captured on the target and compared to another TARGET capture.
+#
+# 🔴 Why this set exists: nothing else in this ecosystem looked at who can log into the back
+# office or what they can do. Reconciliation counted business rows, equivalence compared settings,
+# the smoke test exercised HTTP, and the go/no-go gate tested ONE back office login. An employee
+# silently dropped, a profile whose permissions came over empty, or a web-service account
+# reactivated with a live key are all invisible from inside any of those.
+#
+# 🔴 THE PERMISSION MODEL CHANGED SHAPE, and the first version of this file let that pass
+# silently. Measured on two real databases:
+#     1.6 : <prefix>access(id_profile, id_tab, view, add, edit, delete)
+#       9 : <prefix>access(id_profile, id_authorization_role) + <prefix>authorization_role(slug)
+#           and the same change of shape on <prefix>module_access
+# A plain COUNT(*) runs on BOTH sides and returns two numbers nobody can compare: the counts are
+# of different things, so any change between them reads as a drift and means nothing. That is
+# worse than a query that fails — it is a metric that lies. Every row count below is therefore
+# PREFIXED BY THE MODEL IT MEASURED, so a cross-version comparison differs loudly AND says why:
+#     per-tab-flags:<n>   vs   roles:<m>
+#
+# So: permissions are a DECISION, not a reconciliation. Decide and write down whether employees
+# are carried over or re-created, then use this set as a target-vs-target replay proof. The
+# default recommendation is RE-CREATED — the roles do not map, and a migration is the right moment
+# to drop the accounts of people who left.
+#
+# access_rows_nb / module_access_nb are the ones to watch after a reload: an empty permission
+# table gives every non-SuperAdmin profile a back office with nothing in it, and the symptom
+# reaches you as "the site is broken" from someone who cannot open a single page.
+
+access_model	SELECT IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='@P@access' AND column_name='id_authorization_role'),'roles','per-tab-flags')
+employees_nb	SELECT COUNT(*) FROM @P@employee
+employees_active_nb	SELECT COUNT(*) FROM @P@employee WHERE active=1
+employees_hash	SELECT MD5(GROUP_CONCAT(email,':',id_profile,':',active ORDER BY email)) FROM @P@employee
+employees_no_password_nb	SELECT COUNT(*) FROM @P@employee WHERE passwd IS NULL OR passwd=''
+employees_password_formats	SELECT MD5(GROUP_CONCAT(f,':',n ORDER BY f)) FROM (SELECT CASE WHEN passwd LIKE '$2y$%' THEN 'bcrypt' WHEN CHAR_LENGTH(passwd)=32 THEN 'md5legacy' ELSE CONCAT('other',CHAR_LENGTH(IFNULL(passwd,''))) END f, COUNT(*) n FROM @P@employee GROUP BY f) x
+profiles_nb	SELECT COUNT(*) FROM @P@profile
+profiles_hash	SELECT MD5(GROUP_CONCAT(p.id_profile,':',pl.id_lang,':',pl.name ORDER BY p.id_profile,pl.id_lang)) FROM @P@profile p JOIN @P@profile_lang pl ON pl.id_profile=p.id_profile
+access_rows_nb	SELECT CONCAT(IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='@P@access' AND column_name='id_authorization_role'),'roles','per-tab-flags'),':',COUNT(*)) FROM @P@access
+access_per_profile	SELECT CONCAT(IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='@P@access' AND column_name='id_authorization_role'),'roles','per-tab-flags'),':',MD5(GROUP_CONCAT(id_profile,':',n ORDER BY id_profile))) FROM (SELECT id_profile, COUNT(*) n FROM @P@access GROUP BY id_profile) x
+module_access_nb	SELECT CONCAT(IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='@P@module_access' AND column_name='id_authorization_role'),'roles','per-tab-flags'),':',COUNT(*)) FROM @P@module_access
+webservice_accounts_nb	SELECT COUNT(*) FROM @P@webservice_account
+webservice_accounts_active_nb	SELECT COUNT(*) FROM @P@webservice_account WHERE active=1
+webservice_permissions_nb	SELECT COUNT(*) FROM @P@webservice_permission
+# --- 9 ONLY, below this line ----------------------------------------------------------------------
+# <prefix>authorization_role does not exist before 1.7.7. Captured against a 1.6 source, the next
+# metric aborts the capture with "table doesn't exist" — and that is the file telling you it is
+# being pointed at the wrong side, which is the intended behaviour, not a bug to work around.
+authorization_roles_nb	SELECT COUNT(*) FROM @P@authorization_role

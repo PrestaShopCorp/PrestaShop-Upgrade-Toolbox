@@ -1,0 +1,21 @@
+# Real customer e-mail addresses — source vs target, in PRODUCTION only.
+# Format: <name><TAB><SQL>.  Placeholders: @P@ table prefix, @ANON_DOMAIN@ the reserved domain
+# e-mails are anonymised to on working copies (e.g. example.test).
+#
+#!scope source-and-target
+# ^ enforced by capture-metrics.py: capturable on both sides.
+#
+# Kept apart from accounting.tsv on purpose. On an anonymised working copy this count is 0 by
+# design, so it would turn every accounting comparison of a staging shop red. Compare it where the
+# target must carry the real addresses — the final production, and a rehearsal run without
+# anonymisation:
+#   * equal on both sides, and not 0: the addresses were carried over;
+#   * 0 on the target: an anonymisation step ran on production by mistake — every customer would
+#     stop receiving mail and could no longer reset a password;
+#   * lower on the target: customers were lost.
+# On a working copy, the opposite check ("not a single real address left") is a containment probe,
+# not a comparison: put it in the containment registry with 0 as the contained value.
+#
+# The GDPR technical account (anonymous@psgdpr.com, anonymous@anonymous.com before psgdpr 1.1.1)
+# and empty addresses are never real ones.
+customer_emails_real	SELECT COUNT(*) FROM @P@customer WHERE email <> '' AND email NOT IN ('anonymous@psgdpr.com','anonymous@anonymous.com') AND email NOT LIKE '%@@ANON_DOMAIN@'

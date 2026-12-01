@@ -1,0 +1,76 @@
+# What is NOT in the database, and therefore in no data diff: the served files.
+# Format: <name><TAB><SHELL COMMAND printing ONE value>.  Placeholder: @ROOT@ shop document root.
+#
+#!scope source-and-target
+#!interpreter shell
+# ^ enforced by capture-metrics.py, which requires --side and refuses the wrong one:
+#   capturable on both sides; every metric exists in 1.6 and in 9.
+#
+# 🔴 Why this file exists: nothing in this ecosystem looked at the filesystem. The whole product
+# image library lives in @ROOT@/img, digital products in @ROOT@/download, customer uploads in
+# @ROOT@/upload, overridden mail templates in @ROOT@/mails. A move that carries only the
+# database loses all of it, and every SQL metric stays green. The cutover checklist says "image
+# derivatives regenerated" — which presupposes the ORIGINALS arrived, and nothing checked that.
+#
+# This is NOT SQL. Run it with a SHELL as the interpreter and the prelude disabled:
+#   capture-metrics.py --metrics files.tsv --no-prelude --root /var/www/html \
+#                      --sql-cmd 'bash -s' --out target-files.tsv
+# For a containerised shop, pass the exec form your stack uses, e.g. 'docker exec -i <c> sh -s'.
+#
+# HOW TO READ IT, because two of these only mean something side by side:
+#   * product_images_rows (accounting.tsv) vs img_p_originals here — one <prefix>image row should
+#     have one original JPEG. A gap either way is a real finding: rows without files show as
+#     broken images, files without rows are dead weight.
+#   * img_p_all / img_p_originals should land near the number of ACTIVE image types
+#     (image_types_hash in config.tsv, products=1). Far below it means the derivatives were never
+#     regenerated; that is the check the cutover list asks for, measured.
+#
+# The originals are @ROOT@/img/p/<split id>/<id>.<ext>; the derivatives are <id>-<type>.<ext>. That
+# naming is what the two counts below separate.
+#
+# 🔴 EVERY IMAGE COUNT FILTERS ON IMAGE EXTENSIONS, and that was not the first version's doing.
+# Two things came out of the first real run against a legacy shop's tree:
+#   * counting only *.jpg under-reports a modern target, which also generates .webp (and .avif when
+#     it is switched on) next to the jpg. A source-vs-target comparison of image counts would then
+#     compare a jpg-only shop to a jpg+webp one and read the difference as a loss;
+#   * `find img/p -type f` with no filter counted more than twice as many files as there were
+#     images. The rest were PrestaShop's own index.php directory guards — one per directory, so
+#     roughly one per image — and .listing files a host had dropped. Tens of megabytes of guards
+#     were being counted as photo library, and every per-directory count was off by the same
+#     handful.
+#
+# 🔴 img_p_extensions exists to disambiguate a reading the two counts cannot. When
+# img_p_all == img_p_originals the derivatives are absent — but until this metric existed, that was
+# indistinguishable from an extension filter that matched nothing. Now the breakdown says which.
+# A legacy shop with no stored thumbnails at all (a module resizing on the fly, or a purge) reads
+# as a single extension with a ratio of exactly 1, and that IS the finding the cutover list asks
+# for. A target whose derivatives are generated reads as a ratio close to its active image-type
+# count.
+#
+# 🔴 root_is_prestashop MUST STAY FIRST. Every other line here is a `find | wc -l`, and a find on
+# a path that does not exist prints 0 — so a mistyped --root, or a container path that is right on
+# the host and wrong inside, yields a FULLY GREEN capture of zeros. Two such captures compare as
+# equivalent: the hollow-capture failure, with the shop's entire photo library as the subject.
+# This first line prints nothing when the root is not a PrestaShop root, which makes
+# capture-metrics.py abort the whole capture — the refusal already exists, it just needs a metric
+# that can trigger it.
+
+root_is_prestashop	test -f @ROOT@/config/config.inc.php && test -d @ROOT@/img/p && echo prestashop-root
+img_p_all	find @ROOT@/img/p -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.avif' \) 2>/dev/null | wc -l | tr -d ' '
+img_p_originals	find @ROOT@/img/p -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.avif' \) 2>/dev/null | sed 's|.*/||' | grep -Ecv -- '-[A-Za-z0-9_]+\.[A-Za-z0-9]+$'
+img_p_extensions	find @ROOT@/img/p -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.avif' \) 2>/dev/null | sed 's|.*\.||' | tr 'A-Z' 'a-z' | sort | uniq -c | awk '{printf "%s:%s ", $2, $1}' | sed 's/ $//'
+img_p_bytes	find @ROOT@/img/p -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.avif' \) -exec ls -ln {} + 2>/dev/null | awk '{s+=$5} END {printf "%d\n", s+0}'
+img_c_all	find @ROOT@/img/c -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.avif' \) 2>/dev/null | wc -l | tr -d ' '
+img_m_all	find @ROOT@/img/m -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.avif' \) 2>/dev/null | wc -l | tr -d ' '
+img_su_all	find @ROOT@/img/su -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.avif' \) 2>/dev/null | wc -l | tr -d ' '
+img_st_all	find @ROOT@/img/st -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.avif' \) 2>/dev/null | wc -l | tr -d ' '
+img_total_bytes	find @ROOT@/img -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.avif' \) -exec ls -ln {} + 2>/dev/null | awk '{s+=$5} END {printf "%d\n", s+0}'
+download_files	find @ROOT@/download -type f ! -name 'index.php' ! -name '.htaccess' 2>/dev/null | wc -l | tr -d ' '
+download_bytes	find @ROOT@/download -type f ! -name 'index.php' ! -name '.htaccess' -exec ls -ln {} + 2>/dev/null | awk '{s+=$5} END {printf "%d\n", s+0}'
+upload_files	find @ROOT@/upload -type f ! -name 'index.php' 2>/dev/null | wc -l | tr -d ' '
+mail_templates	find @ROOT@/mails -type f -name '*.html' 2>/dev/null | wc -l | tr -d ' '
+mail_txt_templates	find @ROOT@/mails -type f -name '*.txt' 2>/dev/null | wc -l | tr -d ' '
+robots_txt_present	test -s @ROOT@/robots.txt && echo present || echo absent
+robots_has_sitemap	grep -qi '^[[:space:]]*sitemap:' @ROOT@/robots.txt 2>/dev/null && echo yes || echo no
+sitemap_files	find @ROOT@ -maxdepth 1 -name '*sitemap*.xml' 2>/dev/null | wc -l | tr -d ' '
+htaccess_present	test -s @ROOT@/.htaccess && echo present || echo absent

@@ -1,0 +1,22 @@
+# Environment-specific values — compared TARGET vs TARGET ONLY, never source vs target.
+# Format: <name><TAB><SQL>.  Placeholder: @P@ table prefix.
+#
+#!scope target-only
+# ^ enforced by capture-metrics.py, which requires --side and refuses the wrong one:
+#   captured on the target and compared to another TARGET capture.
+#
+# 🔴 Why these are NOT in config.tsv: every value below is deliberately SUBSTITUTED by the
+# transplant (see prestashop-upgrade-toolbox-data/references/landing-the-data.md). Comparing them across two
+# environments differs BY DESIGN, and a control that is red on a correct run gets switched off —
+# which costs as much as a miss.
+#
+# What this set is for: (1) proving a substitution actually happened — no `{{PLACEHOLDER}}` left
+# in the shop domain or the mail account; (2) proving the values are the ones you MEANT after the
+# cutover reload, by comparing the target to itself before and after. Read the values, do not
+# only compare them: this is the one set where the human eyeballs the content.
+
+shop_urls_hash	SELECT MD5(GROUP_CONCAT(id_shop_url,':',id_shop,':',domain,':',domain_ssl,':',physical_uri,':',virtual_uri,':',main,':',active ORDER BY id_shop_url)) FROM @P@shop_url
+shop_urls_readable	SELECT GROUP_CONCAT(id_shop,'>',domain,physical_uri,virtual_uri ORDER BY id_shop_url) FROM @P@shop_url
+shop_domain_keys	SELECT GROUP_CONCAT(name,'=',value ORDER BY name) FROM @P@configuration WHERE name IN ('PS_SHOP_DOMAIN','PS_SHOP_DOMAIN_SSL','PS_SHOP_EMAIL','PS_MAIL_METHOD','PS_MAIL_SERVER','PS_MAIL_USER','PS_MAIL_SMTP_PORT','PS_SSL_ENABLED','PS_SSL_ENABLED_EVERYWHERE','PS_SHOP_ENABLE','PS_MAINTENANCE_IP')
+unsubstituted_markers_nb	SELECT COUNT(*) FROM @P@configuration WHERE value LIKE '%{{%' OR value LIKE '%}}%'
+unsubstituted_in_shop_url_nb	SELECT COUNT(*) FROM @P@shop_url WHERE domain LIKE '%{{%' OR physical_uri LIKE '%{{%'

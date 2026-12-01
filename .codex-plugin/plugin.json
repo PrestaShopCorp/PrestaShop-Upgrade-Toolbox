@@ -1,0 +1,32 @@
+{
+  "name": "prestashop-upgrade-toolbox",
+  "version": "1.0.0",
+  "description": "Migrate a legacy PrestaShop shop (1.6 / 1.7) onto PrestaShop 9: migration audit, data, modules, the old storefront reproduced, integrity checks and cutover. PrestaShop to PrestaShop only.",
+  "author": {
+    "name": "PrestaShop"
+  },
+  "homepage": "https://github.com/PrestaShopCorp/PrestaShop-Upgrade-Toolbox",
+  "repository": "https://github.com/PrestaShopCorp/PrestaShop-Upgrade-Toolbox",
+  "license": "OSL-3.0",
+  "keywords": [
+    "prestashop",
+    "migration",
+    "ecommerce",
+    "upgrade"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "PrestaShop Upgrade Toolbox",
+    "shortDescription": "Migrate a PrestaShop 1.6 / 1.7 shop onto PrestaShop 9, with proof at every step.",
+    "developerName": "PrestaShop",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Audit this legacy PrestaShop shop before its migration"
+    ]
+  }
+}

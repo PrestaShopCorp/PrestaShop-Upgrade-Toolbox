@@ -1,0 +1,12 @@
+# URL routes of a shop, as a SET — captured with capture-sets.py on the source (at the freeze) and
+# on the target, then compared with state_diff.py compare (one decision per difference).
+#
+# Why this is not enough on its own: a route key that is ABSENT means "this version's default", and
+# the defaults are not the same from one major version to the next. Two shops with identical keys
+# can therefore serve different URLs for the same entity. The proof is a request, made by
+# url_families.py on paths the outside world knows; this capture says WHY a family broke.
+#
+# The rewriting flag is captured with the routes on purpose: it guarantees the set is never empty
+# (a shop with no customised route has no PS_ROUTE_ key at all), and it is the switch every route
+# depends on.
+routes	SELECT CONCAT(name, '|shop', IFNULL(id_shop, 0), '=', IFNULL(value, '')) FROM @P@configuration WHERE name LIKE 'PS\_ROUTE\_%' OR name IN ('PS_REWRITING_ON', 'PS_ALLOW_ACCENTED_CHARS_URL', 'PS_CANONICAL_REDIRECT')

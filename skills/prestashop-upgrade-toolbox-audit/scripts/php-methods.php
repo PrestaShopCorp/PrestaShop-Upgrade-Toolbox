@@ -1,0 +1,45 @@
+<?php
+// Helper for override-map.py — prints, as JSON, the class declared in a PHP file, what it extends,
+// and every named method with its line span, whether it calls parent::, and its body normalised
+// (comments and whitespace removed) so two copies of a method compare by content, not by layout.
+// Uses PHP's own tokenizer: a regex brace counter is fooled by braces inside strings and comments.
+// Usage: php php-methods.php <file.php>
+if ($argc < 2 || !is_file($argv[1])) { fwrite(STDERR, "usage: php php-methods.php <file>\n"); exit(1); }
+$t = token_get_all(file_get_contents($argv[1])); $n = count($t);
+$res = ['class' => null, 'extends' => null, 'methods' => new stdClass()];
+for ($i = 0; $i < $n; $i++) {
+    $tok = $t[$i];
+    if (is_array($tok) && $tok[0] === T_CLASS && !$res['class']) {
+        for ($j = $i + 1; $j < $n; $j++) { if (is_array($t[$j]) && $t[$j][0] === T_STRING) { $res['class'] = $t[$j][1]; break; } }
+        for ($k = $j + 1; $k < $n && $t[$k] !== '{'; $k++) {
+            if (is_array($t[$k]) && $t[$k][0] === T_EXTENDS) {
+                for ($m = $k + 1; $m < $n; $m++) { if (is_array($t[$m]) && $t[$m][0] === T_STRING) { $res['extends'] = $t[$m][1]; break; } }
+            }
+        }
+    }
+    if (!(is_array($tok) && $tok[0] === T_FUNCTION)) continue;
+    $j = $i + 1;
+    while ($j < $n && is_array($t[$j]) && $t[$j][0] === T_WHITESPACE) $j++;
+    if ($t[$j] === '&') { $j++; while ($j < $n && is_array($t[$j]) && $t[$j][0] === T_WHITESPACE) $j++; }
+    if (!is_array($t[$j]) || $t[$j][0] !== T_STRING) continue;        // closure
+    $name = $t[$j][1]; $start = $t[$j][2];
+    $k = $j; while ($k < $n && $t[$k] !== '{' && $t[$k] !== ';') $k++;
+    if ($t[$k] === ';') continue;                                      // abstract / interface
+    $depth = 0; $body = ''; $parent = false; $end = $start;
+    for ($m = $k; $m < $n; $m++) {
+        $x = $t[$m]; $s = is_array($x) ? $x[1] : $x;
+        if (is_array($x)) {
+            $end = $x[2] + substr_count($x[1], "\n");
+            if (in_array($x[0], [T_COMMENT, T_DOC_COMMENT, T_WHITESPACE], true)) continue;
+            // "{$x}" in a string is T_CURLY_OPEN whose text is "{" (counted below); "${x}" is not.
+            if ($x[0] === T_DOLLAR_OPEN_CURLY_BRACES) $depth++;
+            if ($x[0] === T_STRING && strtolower($x[1]) === 'parent') $parent = true;
+        }
+        if ($s === '{') $depth++;
+        if ($s === '}') $depth--;
+        $body .= $s;
+        if ($depth === 0) { $i = $m; break; }
+    }
+    $res['methods']->$name = ['start' => $start, 'end' => $end, 'parent' => $parent, 'norm' => $body];
+}
+echo json_encode($res);

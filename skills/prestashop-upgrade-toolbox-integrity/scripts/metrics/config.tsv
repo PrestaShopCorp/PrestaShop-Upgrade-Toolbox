@@ -1,0 +1,81 @@
+# Shop configuration and front-office state — "did the rebuild restore what we validated?"
+# Format: <name><TAB><SQL>.  Placeholder: @P@ table prefix.
+#
+#!scope target-only
+#!min-version 1.7.0
+# ^ enforced by capture-metrics.py, which requires --side and refuses the wrong one:
+#   captured on the target and compared to another TARGET capture.
+#
+# Why this set exists, and what it is FOR: at a cutover the database is reloaded from a fresh
+# dump, which wipes everything adjusted by hand in the back office. Every rebuild step is then
+# replayed by script — and this set is what PROVES the replay restored the state you validated.
+# Reconciliation proves the DATA is intact; it says nothing about the SETTINGS.
+#
+# 🔴 SCOPE: this file is captured on the TARGET and compared to ANOTHER TARGET CAPTURE (before /
+# after a reload, or against a validated reference). It is NOT a source-vs-target set, and two of
+# its metrics cannot even run on a 1.6 source:
+#   * themes_hash reads <prefix>shop.theme_name — 1.6 has `id_theme` and a <prefix>theme table
+#     (verified: Shop::$definition in 1.6.1.19 vs 9.1.4);
+#   * translations_* read <prefix>translation, which does not exist before 1.7.0 — 1.6 keeps its
+#     translations in PHP files under translations/.
+# For the cross-version comparison of business configuration, use config-crossversion.tsv.
+# Environment-specific values (domain, shop e-mail, shop URLs) are in environment.tsv, on
+# purpose: they are SUBSTITUTED when the data lands, so comparing them across environments always
+# differs and would train you to ignore this control.
+#
+# Normalised by NAME, never by identifier: module and hook ids legitimately shift after a reload.
+# (Hook id integrity is covered separately, in schema.tsv.)
+#
+# 🔴 Every hash orders by a TOTAL key. Watch id_shop: <prefix>cms_lang is keyed on
+# (id_cms, id_shop, id_lang) and <prefix>hook_module on (id_module, id_hook, id_shop), so a hash
+# that ignores id_shop is NOT reproducible on a multistore install — and cms_duplicate_slugs_nb
+# would report every CMS page as a duplicate. <prefix>translation likewise needs `theme`, and
+# <prefix>currency.iso_code is not unique (a deleted currency can share it).
+#
+# EXTEND THIS FILE per shop. The keys below are core PrestaShop ones; a real shop also has
+# settings that belong to its own modules, and those matter just as much. Add them here — and
+# keep volatile keys OUT (timestamps, cache versions, last-export markers), or every comparison
+# will differ for no reason.
+
+# --- Modules and hooks --------------------------------------------------------------------
+modules_installed_nb	SELECT COUNT(*) FROM @P@module
+modules_installed_hash	SELECT MD5(GROUP_CONCAT(name ORDER BY name)) FROM @P@module
+modules_active_hash	SELECT MD5(GROUP_CONCAT(name,':',active ORDER BY name)) FROM @P@module
+modules_per_shop_nb	SELECT COUNT(*) FROM @P@module_shop
+hooks_registered_nb	SELECT COUNT(*) FROM @P@hook_module
+hooks_registered_hash	SELECT MD5(GROUP_CONCAT(m.name,'@',h.name,'#',hm.id_shop,':',hm.position ORDER BY m.name,h.name,hm.id_shop)) FROM @P@hook_module hm JOIN @P@hook h ON h.id_hook=hm.id_hook JOIN @P@module m ON m.id_module=hm.id_module
+# --- Theme, languages, currencies ---------------------------------------------------------
+themes_hash	SELECT MD5(GROUP_CONCAT(id_shop,':',theme_name ORDER BY id_shop)) FROM @P@shop
+languages_active_hash	SELECT MD5(GROUP_CONCAT(id_lang,':',iso_code,':',locale,':',active ORDER BY id_lang)) FROM @P@lang
+currencies_active_hash	SELECT MD5(GROUP_CONCAT(id_currency,':',iso_code,':',active,':',deleted ORDER BY id_currency)) FROM @P@currency
+# --- Business configuration ---------------------------------------------------------------
+customer_groups_hash	SELECT MD5(GROUP_CONCAT(g.id_group,':',gl.id_lang,':',gl.name ORDER BY g.id_group,gl.id_lang)) FROM @P@group g JOIN @P@group_lang gl ON gl.id_group=g.id_group
+carriers_active_hash	SELECT MD5(GROUP_CONCAT(id_carrier,':',name,':',active,':',deleted ORDER BY id_carrier)) FROM @P@carrier
+carrier_ranges_hash	SELECT MD5(GROUP_CONCAT(t,':',id_carrier,':',id_range,':',d1,':',d2 ORDER BY t,id_carrier,id_range)) FROM (SELECT 'w' t,id_carrier,id_range_weight id_range,delimiter1 d1,delimiter2 d2 FROM @P@range_weight UNION ALL SELECT 'p',id_carrier,id_range_price,delimiter1,delimiter2 FROM @P@range_price) x
+carrier_delivery_hash	SELECT MD5(GROUP_CONCAT(id_delivery,':',id_carrier,':',id_zone,':',IFNULL(id_range_weight,0),':',IFNULL(id_range_price,0),':',price ORDER BY id_delivery)) FROM @P@delivery
+tax_rules_groups_hash	SELECT MD5(GROUP_CONCAT(id_tax_rules_group,':',name,':',active,':',deleted ORDER BY id_tax_rules_group)) FROM @P@tax_rules_group
+tax_rules_nb	SELECT COUNT(*) FROM @P@tax_rule
+taxes_hash	SELECT MD5(GROUP_CONCAT(id_tax,':',rate,':',active,':',deleted ORDER BY id_tax)) FROM @P@tax
+countries_active_nb	SELECT COUNT(*) FROM @P@country WHERE active=1
+zones_hash	SELECT MD5(GROUP_CONCAT(id_zone,':',name,':',active ORDER BY id_zone)) FROM @P@zone
+# --- CMS: existence AND content length (a live-but-empty page is the blind spot) ----------
+cms_pages_hash	SELECT MD5(GROUP_CONCAT(c.id_cms,'@',cl.id_shop,':',cl.id_lang,':',cl.link_rewrite,':',c.active,':',CHAR_LENGTH(cl.content) ORDER BY c.id_cms,cl.id_shop,cl.id_lang)) FROM @P@cms c JOIN @P@cms_lang cl ON cl.id_cms=c.id_cms
+cms_duplicate_slugs_nb	SELECT COUNT(*) FROM (SELECT link_rewrite,id_lang,id_shop FROM @P@cms_lang GROUP BY link_rewrite,id_lang,id_shop HAVING COUNT(*)>1) x
+# --- SEO surfaces that live in the database ----------------------------------------------
+meta_rewrites_hash	SELECT MD5(GROUP_CONCAT(m.page,'@',ml.id_shop,':',ml.id_lang,':',ml.url_rewrite ORDER BY m.page,ml.id_shop,ml.id_lang)) FROM @P@meta m JOIN @P@meta_lang ml ON ml.id_meta=m.id_meta
+home_category_slugs	SELECT GROUP_CONCAT(id_shop,':',id_lang,':',link_rewrite ORDER BY id_shop,id_lang) FROM @P@category_lang WHERE id_category=1
+search_aliases_nb	SELECT COUNT(*) FROM @P@alias
+# --- Search index: a freshly landed database has an EMPTY one, and search returns nothing ---
+search_words_nb	SELECT COUNT(*) FROM @P@search_word
+search_index_nb	SELECT COUNT(*) FROM @P@search_index
+# --- Image derivatives: the formats, not the files (files.tsv counts those) ---------------
+image_types_hash	SELECT MD5(GROUP_CONCAT(id_image_type,':',name,':',width,'x',height,':',products,':',categories,':',manufacturers,':',suppliers,':',stores ORDER BY id_image_type)) FROM @P@image_type
+# --- Translations and back office ---------------------------------------------------------
+translations_nb	SELECT COUNT(*) FROM @P@translation
+translations_hash	SELECT MD5(GROUP_CONCAT(id_lang,':',domain,':',IFNULL(theme,''),':',`key`,':',translation ORDER BY id_lang,domain,IFNULL(theme,''),`key`)) FROM @P@translation
+back_office_tabs_nb	SELECT COUNT(*) FROM @P@tab
+back_office_tabs_hash	SELECT MD5(GROUP_CONCAT(class_name ORDER BY class_name)) FROM @P@tab
+feature_flags_hash	SELECT MD5(GROUP_CONCAT(name,':',state ORDER BY name)) FROM @P@feature_flag
+# --- Core configuration keys. KEYS_MATCHED tells you the set was actually found ----------
+config_core_keys_matched	SELECT COUNT(*) FROM @P@configuration WHERE name IN ('PS_REWRITING_ON','PS_CANONICAL_REDIRECT','PS_SHOP_ENABLE','PS_SSL_ENABLED','PS_SSL_ENABLED_EVERYWHERE','PS_MAIL_METHOD','PS_ORDER_OUT_OF_STOCK','PS_STOCK_MANAGEMENT','PS_ADVANCED_STOCK_MANAGEMENT','PS_LANG_DEFAULT','PS_CURRENCY_DEFAULT','PS_COUNTRY_DEFAULT','PS_CUSTOMER_GROUP','PS_GUEST_GROUP','PS_UNIDENTIFIED_GROUP','PS_B2B_ENABLE','PS_GUEST_CHECKOUT_ENABLED','PS_TAX','PS_TAX_ADDRESS_TYPE','PS_TAX_DISPLAY','PS_INVOICE','PS_INVOICE_PREFIX','PS_INVOICE_START_NUMBER','PS_INVOICE_MODEL','PS_INVOICE_LEGAL_FREE_TEXT','PS_ORDER_RETURN','PS_ORDER_RETURN_NB_DAYS','PS_MULTISHOP_FEATURE_ACTIVE','PS_SHOP_DEFAULT','PS_LEGACY_IMAGES','PS_IMAGE_QUALITY','PS_PRODUCT_SHORT_DESC_LIMIT','PS_GEOLOCATION_ENABLED','PS_TOKEN_ENABLE','PS_COOKIE_LIFETIME_FO','PS_COOKIE_LIFETIME_BO','PS_ROBOTS_TXT_GENERATION','PS_ATTRIBUTE_CATEGORY_DISPLAY','PS_SEARCH_INDEXATION','PS_SMARTY_CACHE')
+config_core_keys	SELECT GROUP_CONCAT(name,'=',value ORDER BY name) FROM @P@configuration WHERE name IN ('PS_REWRITING_ON','PS_CANONICAL_REDIRECT','PS_SHOP_ENABLE','PS_SSL_ENABLED','PS_SSL_ENABLED_EVERYWHERE','PS_MAIL_METHOD','PS_ORDER_OUT_OF_STOCK','PS_STOCK_MANAGEMENT','PS_ADVANCED_STOCK_MANAGEMENT','PS_LANG_DEFAULT','PS_CURRENCY_DEFAULT','PS_COUNTRY_DEFAULT','PS_CUSTOMER_GROUP','PS_GUEST_GROUP','PS_UNIDENTIFIED_GROUP','PS_B2B_ENABLE','PS_GUEST_CHECKOUT_ENABLED','PS_TAX','PS_TAX_ADDRESS_TYPE','PS_TAX_DISPLAY','PS_INVOICE','PS_INVOICE_PREFIX','PS_INVOICE_START_NUMBER','PS_INVOICE_MODEL','PS_INVOICE_LEGAL_FREE_TEXT','PS_ORDER_RETURN','PS_ORDER_RETURN_NB_DAYS','PS_MULTISHOP_FEATURE_ACTIVE','PS_SHOP_DEFAULT','PS_LEGACY_IMAGES','PS_IMAGE_QUALITY','PS_PRODUCT_SHORT_DESC_LIMIT','PS_GEOLOCATION_ENABLED','PS_TOKEN_ENABLE','PS_COOKIE_LIFETIME_FO','PS_COOKIE_LIFETIME_BO','PS_ROBOTS_TXT_GENERATION','PS_ATTRIBUTE_CATEGORY_DISPLAY','PS_SEARCH_INDEXATION','PS_SMARTY_CACHE')

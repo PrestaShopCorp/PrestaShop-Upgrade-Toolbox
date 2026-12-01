@@ -1,0 +1,35 @@
+# Schema as SETS — the comparison "target vs a fresh install of the target version" actually needs.
+# Format: <name><TAB><SQL returning ONE VALUE PER ROW>.  Placeholder: @SCHEMA@ database name.
+# Consumed by capture-sets.py / compare-sets.py, NOT by capture-metrics.py.
+#
+# 🔴 Why sets and not hashes: a hash of the table list gives a boolean. A real target carries
+# every table its modules created and every custom table the shop grew, so that boolean is always
+# "different" and tells you nothing. What you need is the SET DIFFERENCE — and specifically the
+# half that matters: tables and columns present in the VANILLA reference and ABSENT from the
+# target. That half is a real defect; the other half is usually just modules.
+#
+# Run it as:
+#   capture-sets.py --sets schema-sets.tsv --sql-cmd '<vanilla client>' --out ref.sets/
+#   capture-sets.py --sets schema-sets.tsv --sql-cmd '<target client>'  --out cand.sets/
+#   compare-sets.py ref.sets/ cand.sets/ --restrict-to-common tables
+#
+# --restrict-to-common tables is what kills the noise: every other set is filtered down to the
+# tables BOTH sides have, so a module's own tables stop drowning the signal, while the `tables`
+# set itself still reports them in full.#
+# 🔴 THE TABLE PREFIX IS STRIPPED AT CAPTURE TIME, and that is not cosmetic. Two shops have two
+# different table prefixes, so the raw names information_schema returns have NO intersection at
+# all — and --restrict-to-common then filtered every other set down to zero entries while still
+# reporting MISSING=0. Measured on two real databases: zero tables in common with the prefixes in
+# place, a couple of hundred once stripped. Each capture therefore removes its own prefix and
+# becomes comparable to any other. A table with no prefix (a custom table, another application's
+# table) keeps its raw name and shows up as EXTRA, which is the right behaviour.
+#
+# Corollary: --prefix is NOT optional here. Get it wrong and the stripping does not happen;
+# compare-sets.py then fails with no-coverage, loudly, which is the point.
+
+tables	SELECT IF(LEFT(table_name,CHAR_LENGTH('@P@'))='@P@',SUBSTRING(table_name FROM CHAR_LENGTH('@P@')+1),table_name) FROM information_schema.tables WHERE table_schema='@SCHEMA@' AND table_type='BASE TABLE'
+columns	SELECT CONCAT(IF(LEFT(table_name,CHAR_LENGTH('@P@'))='@P@',SUBSTRING(table_name FROM CHAR_LENGTH('@P@')+1),table_name),'.',column_name,':',column_type,':',is_nullable) FROM information_schema.columns WHERE table_schema='@SCHEMA@'
+indexes	SELECT CONCAT(IF(LEFT(table_name,CHAR_LENGTH('@P@'))='@P@',SUBSTRING(table_name FROM CHAR_LENGTH('@P@')+1),table_name),'.',index_name,':',non_unique,':',seq_in_index,':',column_name) FROM information_schema.statistics WHERE table_schema='@SCHEMA@'
+unique_keys	SELECT DISTINCT CONCAT(IF(LEFT(table_name,CHAR_LENGTH('@P@'))='@P@',SUBSTRING(table_name FROM CHAR_LENGTH('@P@')+1),table_name),'.',index_name) FROM information_schema.statistics WHERE table_schema='@SCHEMA@' AND non_unique=0
+engines	SELECT CONCAT(IF(LEFT(table_name,CHAR_LENGTH('@P@'))='@P@',SUBSTRING(table_name FROM CHAR_LENGTH('@P@')+1),table_name),':',engine) FROM information_schema.tables WHERE table_schema='@SCHEMA@' AND engine IS NOT NULL
+charsets	SELECT CONCAT(IF(LEFT(table_name,CHAR_LENGTH('@P@'))='@P@',SUBSTRING(table_name FROM CHAR_LENGTH('@P@')+1),table_name),':',IFNULL(table_collation,'-')) FROM information_schema.tables WHERE table_schema='@SCHEMA@' AND table_type='BASE TABLE'

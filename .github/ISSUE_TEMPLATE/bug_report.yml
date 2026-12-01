@@ -1,0 +1,70 @@
+name: Bug report
+description: A skill, control or agent did the wrong thing, failed, or went green when it should not have.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this.
+        **Security issue?** Do not file it here — use the repository's Security tab (see SECURITY.md).
+        **Remove every trace of the shop** before pasting output: its name, domain, table prefix, module and provider names, credentials, customer data.
+  - type: dropdown
+    id: skill
+    attributes:
+      label: Skill
+      options:
+        - prestashop-upgrade-toolbox-core
+        - prestashop-upgrade-toolbox-audit
+        - prestashop-upgrade-toolbox-data
+        - prestashop-upgrade-toolbox-modules
+        - prestashop-upgrade-toolbox-module-rewrite
+        - prestashop-upgrade-toolbox-integrity
+        - prestashop-upgrade-toolbox-theme
+        - Tooling (trigger eval, neutrality gate)
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: script
+    attributes:
+      label: Script or file
+      description: For example `skills/prestashop-upgrade-toolbox-integrity/scripts/smoke.py`.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you asked, what the skill or control did, and its `STATUS:` line.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Ideally a minimal stub or fixture that reproduces it without a real shop.
+  - type: textarea
+    id: output
+    attributes:
+      label: Relevant output
+      render: shell
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      value: |
+        - Commit of this repository:
+        - Agent (Claude Code, Cursor, Codex, Gemini CLI…), its version and the model:
+        - OS:
+        - Python version:
+        - PHP CLI version:
+        - Source PrestaShop version:
+        - Target PrestaShop version:
+        - Database (MySQL / MariaDB) version:
+        - Real shop or stubs only:
+    validations:
+      required: true

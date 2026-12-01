@@ -1,0 +1,71 @@
+name: Tests
+
+# The checks every pull request must pass (CONTRIBUTING.md, "Before opening a pull request"):
+# every unittest suite, the stubbed test of the trigger-eval wrapper, and the neutrality gate on its
+# structural patterns. The deny-list of a contributor's own shops stays on their machine.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  suites:
+    name: Suites (Python ${{ matrix.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Python the scripts promise (the one macOS ships), and a current one.
+          - python: "3.9"
+            os: ubuntu-22.04
+          - python: "3.13"
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Tools the suites call
+        run: |
+          python3 --version
+          php --version | head -1
+          php -m | grep -qi tokenizer
+      - name: Every unittest suite
+        run: |
+          failed=""
+          for t in skills/*/tests/*.py tools/*/tests/*.py; do
+            echo "::group::$t"
+            python3 -I "$t" || failed="$failed $t"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "Failed suites:$failed"
+            exit 1
+          fi
+      - name: Trigger-eval wrapper (stubbed)
+        run: |
+          out="$(bash tools/trigger-eval/run-set.test.sh 2>&1)" || true
+          echo "$out"
+          echo "$out" | tail -1 | grep -q "STATUS: ok"
+      - name: Neutrality, structural patterns
+        run: bash tools/check-neutrality.sh
+
+  macos-shell:
+    # The two shell tools, under the bash 3.2 and BSD utilities macOS ships.
+    name: Shell tools on macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trigger-eval wrapper (stubbed)
+        run: |
+          /bin/bash --version | head -1
+          out="$(/bin/bash tools/trigger-eval/run-set.test.sh 2>&1)" || true
+          echo "$out"
+          echo "$out" | tail -1 | grep -q "STATUS: ok"
+      - name: Neutrality, structural patterns
+        run: /bin/bash tools/check-neutrality.sh

@@ -1,0 +1,32 @@
+# Multistore topology — the case that silently breaks four other metrics if it is not declared.
+# Format: <name><TAB><SQL>.  Placeholder: @P@ table prefix.
+#
+#!scope source-and-target
+# ^ enforced by capture-metrics.py, which requires --side and refuses the wrong one:
+#   capturable on both sides; every metric exists in 1.6 and in 9.
+#
+# 🔴 Read this before running anything else on a multistore shop. <prefix>cms_lang is keyed on
+# (id_cms, id_shop, id_lang), <prefix>hook_module on (id_module, id_hook, id_shop),
+# <prefix>stock_available carries id_shop, <prefix>configuration carries id_shop/id_shop_group.
+# Any hash or GROUP BY that ignores id_shop is either non-reproducible or a guaranteed false
+# positive. config.tsv and accounting.tsv have been written with id_shop in; a per-shop metric
+# you add yourself must be too.
+#
+# The shop URLs themselves are environment-specific and live in environment.tsv.
+#
+# multistore_absent / multistore_active: run this set FIRST. If the feature is off and there is
+# exactly one shop, say so in the acceptance report — "multistore not in scope" is a statement of
+# coverage, not an omission.
+
+multistore_active	SELECT IFNULL((SELECT value FROM @P@configuration WHERE name='PS_MULTISHOP_FEATURE_ACTIVE' LIMIT 1),'absent')
+shops_nb	SELECT COUNT(*) FROM @P@shop WHERE deleted=0
+shops_hash	SELECT MD5(GROUP_CONCAT(id_shop,':',name,':',id_shop_group,':',id_category,':',active,':',deleted ORDER BY id_shop)) FROM @P@shop
+shop_groups_hash	SELECT MD5(GROUP_CONCAT(id_shop_group,':',name,':',share_customer,':',share_order,':',share_stock,':',active,':',deleted ORDER BY id_shop_group)) FROM @P@shop_group
+shop_default	SELECT IFNULL((SELECT value FROM @P@configuration WHERE name='PS_SHOP_DEFAULT' LIMIT 1),'absent')
+config_rows_per_scope	SELECT MD5(GROUP_CONCAT(s,':',g,':',n ORDER BY s,g)) FROM (SELECT IFNULL(id_shop,0) s, IFNULL(id_shop_group,0) g, COUNT(*) n FROM @P@configuration GROUP BY IFNULL(id_shop,0), IFNULL(id_shop_group,0)) x
+product_shop_nb	SELECT COUNT(*) FROM @P@product_shop
+category_shop_nb	SELECT COUNT(*) FROM @P@category_shop
+carrier_shop_nb	SELECT COUNT(*) FROM @P@carrier_shop
+module_shop_nb	SELECT COUNT(*) FROM @P@module_shop
+stock_rows_per_shop	SELECT MD5(GROUP_CONCAT(id_shop,':',n ORDER BY id_shop)) FROM (SELECT id_shop, COUNT(*) n FROM @P@stock_available GROUP BY id_shop) x
+orders_per_shop	SELECT MD5(GROUP_CONCAT(id_shop,':',n ORDER BY id_shop)) FROM (SELECT id_shop, COUNT(*) n FROM @P@orders GROUP BY id_shop) x

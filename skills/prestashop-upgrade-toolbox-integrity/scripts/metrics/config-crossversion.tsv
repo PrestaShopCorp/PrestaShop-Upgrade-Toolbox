@@ -1,0 +1,34 @@
+# Business configuration, SOURCE vs TARGET — the subset that exists on BOTH sides, 1.6 through 9.
+# Format: <name><TAB><SQL>.  Placeholder: @P@ table prefix.
+#
+#!scope source-and-target
+# ^ enforced by capture-metrics.py, which requires --side and refuses the wrong one:
+#   capturable on both sides; every metric exists in 1.6 and in 9.
+#
+# Why a separate file: config.tsv is a target-vs-target replay proof and reads tables that a 1.6
+# shop does not have (<prefix>translation, <prefix>shop.theme_name). This one holds only what
+# both versions expose, so it can be captured on the source at the freeze and compared to the
+# target afterwards.
+#
+# 🔴 The goal here is NOT to find regressions. The transplant carries the shop's oddities
+# faithfully, and that is correct behaviour. The goal is to be able to ANSWER WITH DATA when the
+# merchant reports that something "looks wrong" — identical ids, identical names, identical
+# distribution, and the oddity already present in a dump older than the project.
+#
+# Deliberately absent: anything keyed on a structure that changed shape between versions. The
+# back office permission model is the clearest case — 1.6 has <prefix>access(id_profile, id_tab,
+# view, add, edit, delete), 9 has <prefix>access(id_profile, id_authorization_role) plus
+# <prefix>authorization_role. Those cannot be compared; they are a DECISION (see access.tsv).
+
+customer_groups_hash	SELECT MD5(GROUP_CONCAT(g.id_group,':',gl.id_lang,':',gl.name ORDER BY g.id_group,gl.id_lang)) FROM @P@group g JOIN @P@group_lang gl ON gl.id_group=g.id_group
+carriers_hash	SELECT MD5(GROUP_CONCAT(id_carrier,':',name,':',active,':',deleted ORDER BY id_carrier)) FROM @P@carrier
+carrier_ranges_hash	SELECT MD5(GROUP_CONCAT(t,':',id_carrier,':',id_range,':',d1,':',d2 ORDER BY t,id_carrier,id_range)) FROM (SELECT 'w' t,id_carrier,id_range_weight id_range,delimiter1 d1,delimiter2 d2 FROM @P@range_weight UNION ALL SELECT 'p',id_carrier,id_range_price,delimiter1,delimiter2 FROM @P@range_price) x
+tax_rules_groups_hash	SELECT MD5(GROUP_CONCAT(id_tax_rules_group,':',name,':',active,':',deleted ORDER BY id_tax_rules_group)) FROM @P@tax_rules_group
+taxes_hash	SELECT MD5(GROUP_CONCAT(id_tax,':',rate,':',active,':',deleted ORDER BY id_tax)) FROM @P@tax
+tax_rules_nb	SELECT COUNT(*) FROM @P@tax_rule
+currencies_hash	SELECT MD5(GROUP_CONCAT(id_currency,':',iso_code,':',active,':',deleted ORDER BY id_currency)) FROM @P@currency
+languages_hash	SELECT MD5(GROUP_CONCAT(id_lang,':',iso_code,':',active ORDER BY id_lang)) FROM @P@lang
+countries_active_nb	SELECT COUNT(*) FROM @P@country WHERE active=1
+zones_hash	SELECT MD5(GROUP_CONCAT(id_zone,':',name,':',active ORDER BY id_zone)) FROM @P@zone
+cms_pages_slugs_hash	SELECT MD5(GROUP_CONCAT(c.id_cms,':',cl.id_lang,':',cl.link_rewrite,':',c.active,':',CHAR_LENGTH(cl.content) ORDER BY c.id_cms,cl.id_lang,cl.link_rewrite)) FROM @P@cms c JOIN @P@cms_lang cl ON cl.id_cms=c.id_cms WHERE cl.id_shop=@SHOP@
+group_designation_keys	SELECT GROUP_CONCAT(name,'=',value ORDER BY name) FROM @P@configuration WHERE name IN ('PS_CUSTOMER_GROUP','PS_GUEST_GROUP','PS_UNIDENTIFIED_GROUP','PS_LANG_DEFAULT','PS_CURRENCY_DEFAULT','PS_COUNTRY_DEFAULT','PS_B2B_ENABLE','PS_TAX','PS_TAX_ADDRESS_TYPE','PS_INVOICE_PREFIX','PS_INVOICE_START_NUMBER','PS_ORDER_RETURN')

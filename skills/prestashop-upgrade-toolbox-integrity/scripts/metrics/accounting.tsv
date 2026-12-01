@@ -1,0 +1,120 @@
+# Accounting and catalogue reconciliation — source vs target.
+# Format: <name><TAB><SQL>.  Placeholders: @P@ table prefix, @NLTABLE@ newsletter table.
+#
+#!scope source-and-target
+# ^ enforced by capture-metrics.py, which requires --side and refuses the wrong one:
+#   capturable on both sides; every metric exists in 1.6 and in 9.
+#
+# This is the set that answers "did we lose data?". It is NOT the set that answers "is the shop
+# configured the same?" (config.tsv) nor "is the schema the same?" (schema.tsv / schema-sets.tsv)
+# — a database left on the previous major version with readable data passes every metric below.
+#
+# Each metric collapses to one cell. Hashes are GROUP_CONCAT ordered by a TOTAL key (the primary
+# key), never by a business key: a reference or a slug is not necessarily unique, and a partial
+# ORDER BY makes the hash depend on physical row order, so it stops being reproducible after a
+# reload. Amounts are cast to a fixed scale because storage precision changes between versions.
+#
+# @NLTABLE@: the newsletter subscribers table is RENAMED at module install — ps_emailsubscription
+# does `RENAME TABLE <prefix>newsletter TO <prefix>emailsubscription` (verified in
+# ps_emailsubscription.php on 1.7.8.7 and 9.1.4). Pass `<prefix>newsletter` when capturing a
+# 1.6 source, `<prefix>emailsubscription` when capturing a PrestaShop 9 target.
+#
+# @SAMPLE_MOD@: modulus for the deep per-order sample. Choose it so the sample is worth having —
+# a couple of hundred orders is plenty; sampling every order makes the hash unreadable when it
+# differs, and sampling ten proves nothing. Set it from the order count you measured. The sample
+# sits NEXT TO exhaustive counts, never instead of them: a line lost outside the sample has to be
+# visible somewhere, which is what order_detail_lines and payments_total are for.
+#
+# @STATE_MODULES@: payment modules installed on the target create their own order statuses, which
+# the source never had. Pass them with --exclude-state-modules (`none` when there are none): they
+# are excluded BY MODULE NAME, on both sides, so a status added or lost on the source stays
+# visible. A tolerance ("+6 statuses") would hide exactly that. List the target's module statuses
+# with: SELECT id_order_state, module_name FROM <prefix>order_state WHERE module_name <> ''.
+#
+# GDPR technical rows: the official psgdpr module reassigns anonymised customers to a technical
+# account and BOTH historical addresses exist — `anonymous@anonymous.com` up to psgdpr 1.1.0, then
+# `anonymous@psgdpr.com` (psgdpr/upgrade/install-1.1.1.php renames it). The row is created on the
+# FIRST anonymisation request, not at install, so on most fresh targets these filters are no-ops.
+# gdpr_technical_customers makes their presence explicit instead of implicit.
+
+# --- Orders and money ---------------------------------------------------------------------
+orders_total	SELECT COUNT(*) FROM @P@orders
+orders_per_year	SELECT MD5(GROUP_CONCAT(y,':',n,':',t1,':',t2 ORDER BY y)) FROM (SELECT YEAR(date_add) y, COUNT(*) n, CAST(SUM(total_paid) AS DECIMAL(17,2)) t1, CAST(SUM(total_paid_real) AS DECIMAL(17,2)) t2 FROM @P@orders GROUP BY YEAR(date_add)) x
+orders_logable_per_year	SELECT MD5(GROUP_CONCAT(y,':',n,':',t ORDER BY y)) FROM (SELECT YEAR(o.date_add) y, COUNT(*) n, CAST(SUM(o.total_paid) AS DECIMAL(17,2)) t FROM @P@orders o JOIN @P@order_state s ON s.id_order_state=o.current_state WHERE s.logable=1 GROUP BY YEAR(o.date_add)) x
+payments_total	SELECT CONCAT(COUNT(*),'|',CAST(IFNULL(SUM(amount),0) AS DECIMAL(17,2))) FROM @P@order_payment
+payments_per_year	SELECT MD5(GROUP_CONCAT(y,':',n,':',t ORDER BY y)) FROM (SELECT YEAR(date_add) y, COUNT(*) n, CAST(SUM(amount) AS DECIMAL(17,2)) t FROM @P@order_payment GROUP BY YEAR(date_add)) x
+payment_methods_hash	SELECT MD5(GROUP_CONCAT(p,':',n ORDER BY p)) FROM (SELECT payment p, COUNT(*) n FROM @P@orders GROUP BY payment) x
+order_detail_lines	SELECT CONCAT(COUNT(*),'|',IFNULL(SUM(product_quantity),0),'|',CAST(IFNULL(SUM(total_price_tax_incl),0) AS DECIMAL(17,2))) FROM @P@order_detail
+order_cart_rules	SELECT CONCAT(COUNT(*),'|',CAST(IFNULL(SUM(value),0) AS DECIMAL(17,2))) FROM @P@order_cart_rule
+order_carriers	SELECT COUNT(*) FROM @P@order_carrier
+order_history	SELECT COUNT(*) FROM @P@order_history
+# Every order and every order line, field by field — not a sample. Each row is hashed first, then
+# the row hashes are hashed in primary-key order, so the concat stays a few dozen bytes per row
+# (well under group_concat_max_len for a large shop) while one field changed on one row changes
+# the result. Columns present in 1.6.1 and in 9, read from both install schemas.
+orders_last_id	SELECT IFNULL(MAX(id_order),0) FROM @P@orders
+all_orders_hash	SELECT MD5(GROUP_CONCAT(h ORDER BY id_order SEPARATOR '')) FROM (SELECT id_order, MD5(CONCAT_WS('#',id_order,reference,id_customer,id_cart,id_currency,id_address_delivery,id_address_invoice,current_state,payment,valid,CAST(total_paid AS DECIMAL(17,2)),CAST(total_paid_real AS DECIMAL(17,2)),CAST(total_paid_tax_incl AS DECIMAL(17,2)),CAST(total_paid_tax_excl AS DECIMAL(17,2)),CAST(total_products AS DECIMAL(17,2)),CAST(total_products_wt AS DECIMAL(17,2)),CAST(total_shipping_tax_incl AS DECIMAL(17,2)),CAST(total_discounts_tax_incl AS DECIMAL(17,2)),CAST(conversion_rate AS DECIMAL(17,6)),invoice_number,delivery_number,date_add)) h FROM @P@orders) x
+all_order_details_hash	SELECT MD5(GROUP_CONCAT(h ORDER BY id_order_detail SEPARATOR '')) FROM (SELECT id_order_detail, MD5(CONCAT_WS('#',id_order_detail,id_order,product_id,product_attribute_id,product_quantity,product_quantity_refunded,product_quantity_return,CAST(unit_price_tax_incl AS DECIMAL(17,2)),CAST(unit_price_tax_excl AS DECIMAL(17,2)),CAST(total_price_tax_incl AS DECIMAL(17,2)),CAST(total_price_tax_excl AS DECIMAL(17,2)))) h FROM @P@order_detail) x
+# Totals per currency and per tax rate: a conversion or a tax line lost is invisible in a grand
+# total that other rows happen to balance.
+totals_per_currency	SELECT MD5(GROUP_CONCAT(iso,':',n,':',t ORDER BY iso)) FROM (SELECT c.iso_code iso, COUNT(*) n, CAST(SUM(o.total_paid_tax_incl) AS DECIMAL(17,2)) t FROM @P@orders o JOIN @P@currency c ON c.id_currency=o.id_currency GROUP BY c.iso_code) x
+totals_per_tax_rate	SELECT MD5(GROUP_CONCAT(r,':',n,':',t ORDER BY r)) FROM (SELECT CAST(tx.rate AS DECIMAL(10,3)) r, COUNT(*) n, CAST(SUM(odt.total_amount) AS DECIMAL(17,2)) t FROM @P@order_detail_tax odt JOIN @P@tax tx ON tx.id_tax=odt.id_tax GROUP BY CAST(tx.rate AS DECIMAL(10,3))) x
+# --- Invoices, credit notes, returns: the legal side -------------------------------------
+invoices_count_min_max	SELECT CONCAT(COUNT(*),'|',MIN(number),'|',MAX(number)) FROM @P@order_invoice WHERE number>0
+invoice_numbers_distinct	SELECT COUNT(DISTINCT number) FROM @P@order_invoice WHERE number>0
+invoice_numbers_hash	SELECT MD5(GROUP_CONCAT(number ORDER BY number)) FROM @P@order_invoice WHERE number>0
+invoices_totals	SELECT CONCAT(COUNT(*),'|',CAST(IFNULL(SUM(total_paid_tax_excl),0) AS DECIMAL(17,2)),'|',CAST(IFNULL(SUM(total_paid_tax_incl),0) AS DECIMAL(17,2))) FROM @P@order_invoice
+invoice_payments	SELECT COUNT(*) FROM @P@order_invoice_payment
+credit_slips	SELECT COUNT(*) FROM @P@order_slip
+credit_slip_details	SELECT COUNT(*) FROM @P@order_slip_detail
+credit_slip_totals	SELECT CONCAT(COUNT(*),'|',CAST(IFNULL(SUM(total_products_tax_incl),0) AS DECIMAL(17,2)),'|',CAST(IFNULL(SUM(total_shipping_tax_incl),0) AS DECIMAL(17,2))) FROM @P@order_slip
+order_returns	SELECT COUNT(*) FROM @P@order_return
+order_return_details	SELECT COUNT(*) FROM @P@order_return_detail
+# --- Order statuses: the flags are what decide revenue and invoicing ---------------------
+order_states_nb	SELECT CONCAT(COUNT(*),'|',MAX(id_order_state)) FROM @P@order_state WHERE IFNULL(module_name,'') NOT IN (@STATE_MODULES@)
+order_states_flags_hash	SELECT MD5(GROUP_CONCAT(id_order_state,':',invoice,':',send_email,':',logable,':',delivery,':',hidden,':',shipped,':',paid ORDER BY id_order_state)) FROM @P@order_state WHERE IFNULL(module_name,'') NOT IN (@STATE_MODULES@)
+order_states_names_hash	SELECT MD5(GROUP_CONCAT(id_order_state,':',id_lang,':',name ORDER BY id_order_state,id_lang)) FROM @P@order_state_lang WHERE id_order_state IN (SELECT id_order_state FROM @P@order_state WHERE IFNULL(module_name,'') NOT IN (@STATE_MODULES@))
+# --- Customers -----------------------------------------------------------------------------
+customers	SELECT COUNT(*) FROM @P@customer WHERE email NOT IN ('anonymous@psgdpr.com','anonymous@anonymous.com')
+gdpr_technical_customers	SELECT COUNT(*) FROM @P@customer WHERE email IN ('anonymous@psgdpr.com','anonymous@anonymous.com')
+guests	SELECT COUNT(*) FROM @P@customer WHERE is_guest=1
+deleted_customers	SELECT COUNT(*) FROM @P@customer WHERE deleted=1
+addresses	SELECT COUNT(*) FROM @P@address WHERE id_customer NOT IN (SELECT id_customer FROM @P@customer WHERE email IN ('anonymous@psgdpr.com','anonymous@anonymous.com'))
+customer_group_assoc	SELECT COUNT(*) FROM @P@customer_group
+password_hash_formats	SELECT MD5(GROUP_CONCAT(f,':',n ORDER BY f)) FROM (SELECT CASE WHEN passwd LIKE '$2y$%' THEN 'bcrypt' WHEN CHAR_LENGTH(passwd)=32 THEN 'md5legacy' ELSE CONCAT('other',CHAR_LENGTH(passwd)) END f, COUNT(*) n FROM @P@customer GROUP BY f) x
+# --- Catalogue, including the combinations most of the complexity lives in ---------------
+products_count	SELECT COUNT(*) FROM @P@product
+products_active	SELECT COUNT(*) FROM @P@product WHERE active=1
+products_id_ref_hash	SELECT MD5(GROUP_CONCAT(id_product,'-',IFNULL(reference,'') ORDER BY id_product)) FROM @P@product
+combinations_count	SELECT COUNT(*) FROM @P@product_attribute
+combinations_hash	SELECT MD5(GROUP_CONCAT(id_product_attribute,':',id_product,':',IFNULL(reference,'') ORDER BY id_product_attribute)) FROM @P@product_attribute
+combination_attributes	SELECT COUNT(*) FROM @P@product_attribute_combination
+attributes_and_groups	SELECT CONCAT((SELECT COUNT(*) FROM @P@attribute_group),'|',(SELECT COUNT(*) FROM @P@attribute))
+product_images_rows	SELECT COUNT(*) FROM @P@image
+customizations	SELECT COUNT(*) FROM @P@customization
+customized_data	SELECT COUNT(*) FROM @P@customized_data
+categories	SELECT COUNT(*) FROM @P@category
+category_products	SELECT COUNT(*) FROM @P@category_product
+features	SELECT COUNT(*) FROM @P@feature
+feature_values	SELECT COUNT(*) FROM @P@feature_product
+suppliers	SELECT COUNT(*) FROM @P@supplier
+manufacturers	SELECT COUNT(*) FROM @P@manufacturer
+cart_rules	SELECT COUNT(*) FROM @P@cart_rule
+specific_price	SELECT COUNT(*) FROM @P@specific_price
+tags	SELECT COUNT(*) FROM @P@tag
+# Product URLs per language, keyed by ISO code because language ids differ between shops. A slug
+# lost or merged in one language is a URL lost for that language only.
+product_slugs_per_language	SELECT GROUP_CONCAT(iso,':',n ORDER BY iso SEPARATOR ',') FROM (SELECT l.iso_code iso, COUNT(DISTINCT pl.link_rewrite) n FROM @P@product_lang pl JOIN @P@lang l ON l.id_lang=pl.id_lang GROUP BY l.iso_code) x
+# --- Stock: per product AND per combination ----------------------------------------------
+stock_by_product_hash	SELECT MD5(GROUP_CONCAT(id_product,':',q ORDER BY id_product)) FROM (SELECT id_product, SUM(quantity) q FROM @P@stock_available GROUP BY id_product) x
+stock_by_combination_hash	SELECT MD5(GROUP_CONCAT(id_product,'/',id_product_attribute,'@',id_shop,':',quantity ORDER BY id_product,id_product_attribute,id_shop)) FROM @P@stock_available
+# --- Customer service ---------------------------------------------------------------------
+support_threads	SELECT COUNT(*) FROM @P@customer_thread
+support_messages	SELECT COUNT(*) FROM @P@customer_message
+order_messages	SELECT COUNT(*) FROM @P@message
+newsletter_optin_customers	SELECT COUNT(*) FROM @P@customer WHERE newsletter=1
+newsletter_table	SELECT COUNT(*) FROM @NLTABLE@
+# --- Deep sample: a diagnostic, next to the exhaustive hashes above ------------------------
+# When all_orders_hash differs, this smaller hash and a bisection on id_order find the rows.
+sample_orders_hash	SELECT MD5(GROUP_CONCAT(id_order,'#',CAST(total_paid AS DECIMAL(17,2)),'#',IFNULL(invoice_number,0),'#',IFNULL(delivery_number,0),'#',current_state ORDER BY id_order)) FROM @P@orders WHERE id_order MOD @SAMPLE_MOD@ = 0
+sample_order_details_hash	SELECT MD5(GROUP_CONCAT(x.id_order,'#',x.nb,'#',x.qty,'#',x.tot ORDER BY x.id_order)) FROM (SELECT od.id_order, COUNT(*) nb, SUM(od.product_quantity) qty, CAST(SUM(od.total_price_tax_incl) AS DECIMAL(17,2)) tot FROM @P@order_detail od WHERE od.id_order MOD @SAMPLE_MOD@ = 0 GROUP BY od.id_order) x

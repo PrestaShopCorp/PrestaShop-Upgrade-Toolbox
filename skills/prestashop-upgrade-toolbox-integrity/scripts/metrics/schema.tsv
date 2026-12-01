@@ -1,0 +1,56 @@
+# Schema fingerprints — the control that was missing.
+# Format: <name><TAB><SQL>.  Placeholders: @P@ table prefix, @SCHEMA@ database name.
+#
+#!scope any
+# ^ enforced by capture-metrics.py, which requires --side and refuses the wrong one:
+#   the same database, before and after (a hop, a reload, a replay).
+#
+# 🔴 Why this file exists: a full cutover toolkit once had NO schema control at all. The
+# reconciliation counted rows, the equivalence capture compared names, the smoke test exercised
+# HTTP. A database left on the previous major version, with perfectly readable data, passed every
+# one of them. Adding these metrics immediately surfaced a UNIQUE constraint lost during the
+# upgrade chain — duplicate rows hanging off ids the application will never resolve.
+#
+# 🔴 USE THIS FILE FOR ONE COMPARISON ONLY: the SAME DATABASE, before and after (a reload, a
+# replay, an upgrade hop). Collapsed to hashes, it answers "did the structure move?" — yes or no.
+#
+# DO NOT use it against a fresh install of the target version. It looks like the comparison that
+# matters, and it is unusable: a real target carries every table its modules created plus the
+# shop's own custom tables, so tables_hash, columns_hash, index_hash and engines_hash differ ON
+# EVERY RUN, and a hash gives you a boolean with nothing to read. Seven permanent reds train the
+# operator to ignore the control — the same cost as a miss.
+#   → For target vs vanilla, use schema-sets.tsv with capture-sets.py / compare-sets.py, which
+#     emit SETS and report the difference restricted to the tables both sides have.
+#
+# @SCHEMA@ must be the database name, not the prefix: information_schema is queried by schema.
+
+tables_nb	SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='@SCHEMA@' AND table_type='BASE TABLE'
+tables_hash	SELECT MD5(GROUP_CONCAT(table_name ORDER BY table_name)) FROM information_schema.tables WHERE table_schema='@SCHEMA@' AND table_type='BASE TABLE'
+views_nb	SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='@SCHEMA@' AND table_type='VIEW'
+columns_nb	SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='@SCHEMA@'
+columns_hash	SELECT MD5(GROUP_CONCAT(table_name,'.',column_name,':',column_type,':',is_nullable ORDER BY table_name,column_name)) FROM information_schema.columns WHERE table_schema='@SCHEMA@'
+index_nb	SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='@SCHEMA@'
+index_hash	SELECT MD5(GROUP_CONCAT(table_name,'.',index_name,':',non_unique,':',seq_in_index,':',column_name ORDER BY table_name,index_name,seq_in_index,column_name)) FROM information_schema.statistics WHERE table_schema='@SCHEMA@'
+unique_keys_hash	SELECT MD5(GROUP_CONCAT(DISTINCT CONCAT(table_name,'.',index_name) ORDER BY CONCAT(table_name,'.',index_name))) FROM information_schema.statistics WHERE table_schema='@SCHEMA@' AND non_unique=0
+engines_hash	SELECT MD5(GROUP_CONCAT(table_name,':',engine ORDER BY table_name)) FROM information_schema.tables WHERE table_schema='@SCHEMA@' AND engine IS NOT NULL
+# --- Hook integrity: ABSOLUTE assertions, not comparisons --------------------------------
+# 🔴 Every "hooks" metric normalised by NAME is blind to this: a registration moving from one
+# homonym to the other keeps the same name, the same position, hence the same hash and the same
+# count — while the id the application resolves has changed. Normalising by name was the right
+# call against ids that legitimately shift, and it is exactly what makes this defect invisible.
+#
+# The expected value of hooks_duplicate_names_nb is 0, ALWAYS: vanilla <prefix>hook carries
+# UNIQUE KEY hook_name (name) (verified in 9.1.4 install data). A non-zero value means the
+# constraint was lost in transit — read it as red on its own, do not wait for a comparison.
+#
+# hooks_misattached_* uses MAX(id_hook) as the canonical id because Hook::getAllHookIds()
+# builds its name->id map with an UNORDERED "SELECT id_hook, name FROM hook" and keeps the LAST
+# row per name (classes/Hook.php in 9.1.4). That is the usual outcome, not a guarantee: MySQL
+# promises no order without ORDER BY. So treat any duplicate name as "resolution undefined",
+# and fix the constraint rather than the registrations.
+hooks_duplicate_names_nb	SELECT COUNT(*) FROM (SELECT name FROM @P@hook GROUP BY name HAVING COUNT(*)>1) x
+hooks_duplicate_names_hash	SELECT MD5(GROUP_CONCAT(name ORDER BY name)) FROM (SELECT name FROM @P@hook GROUP BY name HAVING COUNT(*)>1) x
+hooks_misattached_nb	SELECT COUNT(*) FROM @P@hook_module hm JOIN @P@hook h ON h.id_hook=hm.id_hook JOIN (SELECT name,MAX(id_hook) mx FROM @P@hook GROUP BY name HAVING COUNT(*)>1) d ON d.name=h.name WHERE hm.id_hook<>d.mx
+hooks_misattached_hash	SELECT MD5(GROUP_CONCAT(m.name,'@',h.name ORDER BY m.name,h.name)) FROM @P@hook_module hm JOIN @P@hook h ON h.id_hook=hm.id_hook JOIN @P@module m ON m.id_module=hm.id_module JOIN (SELECT name,MAX(id_hook) mx FROM @P@hook GROUP BY name HAVING COUNT(*)>1) d ON d.name=h.name WHERE hm.id_hook<>d.mx
+orphan_hook_registrations_nb	SELECT COUNT(*) FROM @P@hook_module hm LEFT JOIN @P@hook h ON h.id_hook=hm.id_hook WHERE h.id_hook IS NULL
+orphan_module_registrations_nb	SELECT COUNT(*) FROM @P@hook_module hm LEFT JOIN @P@module m ON m.id_module=hm.id_module WHERE m.id_module IS NULL

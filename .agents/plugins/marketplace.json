@@ -1,0 +1,22 @@
+{
+  "name": "prestashop-upgrade-toolbox",
+  "interface": {
+    "displayName": "PrestaShop Upgrade Toolbox"
+  },
+  "plugins": [
+    {
+      "name": "prestashop-upgrade-toolbox",
+      "version": "1.0.0",
+      "description": "Migrate a legacy PrestaShop shop (1.6 / 1.7) onto PrestaShop 9: migration audit, data, modules, the old storefront reproduced, integrity checks and cutover. PrestaShop to PrestaShop only.",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
