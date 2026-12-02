@@ -39,7 +39,7 @@ cookie set by a script. The tag manager's id is in tag.set; what it loads is che
 (consent and measurement, in the before/after checks of the integrity step).
 
 Usage:
-  served_fingerprint.py --base <url> --pages <file> --out <dir> [--host <name>] [--delay <seconds>]
+  served_fingerprint.py --base <url> --pages <file> --out <dir> [--host <name>] [--forwarded-proto https] [--delay <seconds>]
 
   --base   the shop's base URL, scheme and host (https://www.example.com)
   --pages  one path per line, '#' comments and blank lines ignored: at least one page of each
@@ -55,6 +55,9 @@ Usage:
            (`--base http://127.0.0.1:<tunnel port> --host www.example.com`). Redirects are then NOT
            followed — a redirect to the public name would leave the tunnel and reach production
            from outside — and a page that redirects counts as not answered
+  --forwarded-proto  sent as `X-Forwarded-Proto` with --host: a shop that forces HTTPS answers 301 to
+           a plain-HTTP tunnel; PrestaShop takes this header as "already secure" (Tools::usingSecureMode)
+           and serves the page
   --delay  seconds to wait between two pages (default 0): one page per second is gentle enough for
            most rate limits
 
@@ -95,13 +98,15 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def fetch(url, timeout=60, host=None):
+def fetch(url, timeout=60, host=None, proto=None):
     """(status, body, cookie names). Status 0 when the site did not answer. With `host`, the Host
     header is forced and redirects are not followed (they would leave the tunnel)."""
     headers = {"User-Agent": USER_AGENT}
     opener = urllib.request.build_opener()
     if host:
         headers["Host"] = host
+        if proto:
+            headers["X-Forwarded-Proto"] = proto
         opener = urllib.request.build_opener(NoRedirect)
     req = urllib.request.Request(url, headers=headers)
     try:
@@ -143,7 +148,7 @@ def read_page(base_host, body, cookies, sets):
         sets["form"].add(as_path(action) if action.strip() else "(same page)")
 
 
-def capture(base, pages, out, host=None, delay=0.0):
+def capture(base, pages, out, host=None, delay=0.0, proto=None):
     base_host = (host or urllib.parse.urlsplit(base).hostname or "").lower()
     if not base_host:
         raise BadArgs("--base %s has no host" % base)
@@ -152,7 +157,7 @@ def capture(base, pages, out, host=None, delay=0.0):
     for n, path in enumerate(pages):
         if n and delay:
             time.sleep(delay)
-        code, body, cookies = fetch(base.rstrip("/") + "/" + path.lstrip("/"), host=host)
+        code, body, cookies = fetch(base.rstrip("/") + "/" + path.lstrip("/"), host=host, proto=proto)
         sets["page"].add("%s|%d" % (path, code))
         if code != 200:
             failed.append("%s (%s)" % (path, code or "no answer"))
@@ -174,7 +179,8 @@ def main(argv):
     opts, i = {}, 0
     try:
         while i < len(argv):
-            if argv[i] not in ("--base", "--pages", "--out", "--host", "--delay") or i + 1 >= len(argv):
+            if argv[i] not in ("--base", "--pages", "--out", "--host", "--delay",
+                               "--forwarded-proto") or i + 1 >= len(argv):
                 raise BadArgs("unexpected argument %s" % argv[i])
             opts[argv[i]] = argv[i + 1]
             i += 2
@@ -196,8 +202,11 @@ def main(argv):
             raise BadArgs("--delay %s is not a number of seconds" % opts["--delay"])
         if delay < 0:
             raise BadArgs("--delay cannot be negative")
+        proto = opts.get("--forwarded-proto")
+        if proto is not None and (proto not in ("http", "https") or "--host" not in opts):
+            raise BadArgs("--forwarded-proto takes http or https, and only with --host")
         status, report = capture(opts["--base"], pages, opts["--out"],
-                                 host=opts.get("--host"), delay=delay)
+                                 host=opts.get("--host"), delay=delay, proto=proto)
     except BadArgs as exc:
         print("STATUS: bad-args (%s)" % exc)
         return 1

@@ -51,6 +51,11 @@ def serve(pages, cookie, hosts=None):
         def do_GET(self):
             if hosts is not None:
                 hosts.append(self.headers.get("Host"))
+            if FORCE_HTTPS and self.headers.get("X-Forwarded-Proto") != "https":
+                self.send_response(301)
+                self.send_header("Location", "https://shop.invalid" + self.path)
+                self.end_headers()
+                return
             if self.path in REDIRECTS:
                 self.send_response(301)
                 self.send_header("Location", REDIRECTS[self.path])
@@ -76,6 +81,7 @@ def serve(pages, cookie, hosts=None):
 
 
 REDIRECTS = {"/fr/moved": "https://shop.invalid/fr/"}
+FORCE_HTTPS = False
 
 
 def run(argv):
@@ -201,6 +207,26 @@ class TestThroughATunnel(Base):
                           "--out", out, "--delay", "0.3"])
         self.assertEqual(code, 0, text)
         self.assertGreaterEqual(_t.monotonic() - start, 0.6)
+
+    def test_https_shop_answers_behind_a_plain_http_tunnel(self):
+        global FORCE_HTTPS
+        FORCE_HTTPS = True
+        try:
+            base = self.site({"/fr/": PROD_HOME})
+            code, text = run(["--base", base, "--pages", self.pages, "--out",
+                              os.path.join(self.tmp, "a"), "--host", "shop.test"])
+            self.assertIn("NOT-200 /fr/ (301)", text)
+            code, text = run(["--base", base, "--pages", self.pages, "--out",
+                              os.path.join(self.tmp, "b"), "--host", "shop.test",
+                              "--forwarded-proto", "https"])
+            self.assertEqual(code, 0, text)
+        finally:
+            FORCE_HTTPS = False
+
+    def test_forwarded_proto_needs_host(self):
+        code, text = run(["--base", "http://127.0.0.1:9", "--pages", self.pages,
+                          "--out", os.path.join(self.tmp, "prod"), "--forwarded-proto", "https"])
+        self.assertIn("STATUS: bad-args", text)
 
     def test_bad_delay_is_refused(self):
         code, text = run(["--base", "http://127.0.0.1:9", "--pages", self.pages,
