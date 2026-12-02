@@ -54,7 +54,7 @@ Usage:
            server itself, or through an SSH tunnel to its local web server
            (`--base http://127.0.0.1:<tunnel port> --host www.example.com`). Redirects are then NOT
            followed — a redirect to the public name would leave the tunnel and reach production
-           from outside — and a page that redirects counts as not answered
+           from outside — and a page that redirects counts as not answering 200
   --forwarded-proto  sent as `X-Forwarded-Proto` with --host: a shop that forces HTTPS answers 301 to
            a plain-HTTP tunnel; PrestaShop takes this header as "already secure" (Tools::usingSecureMode)
            and serves the page
@@ -68,6 +68,7 @@ STATUS values:
 
 Exit code: 0 for captured; 1 otherwise.
 """
+import math
 import os
 import re
 import sys
@@ -200,8 +201,8 @@ def main(argv):
             delay = float(opts.get("--delay", "0"))
         except ValueError:
             raise BadArgs("--delay %s is not a number of seconds" % opts["--delay"])
-        if delay < 0:
-            raise BadArgs("--delay cannot be negative")
+        if not math.isfinite(delay) or delay < 0:
+            raise BadArgs("--delay %s is not a finite, non-negative number of seconds" % opts["--delay"])
         proto = opts.get("--forwarded-proto")
         if proto is not None and (proto not in ("http", "https") or "--host" not in opts):
             raise BadArgs("--forwarded-proto takes http or https, and only with --host")

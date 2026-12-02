@@ -233,6 +233,20 @@ class TestThroughATunnel(Base):
                           "--out", os.path.join(self.tmp, "prod"), "--delay", "-1"])
         self.assertIn("STATUS: bad-args", text)
 
+    def test_delay_that_is_not_a_finite_number_is_refused(self):
+        for value in ("abc", "nan", "inf"):
+            with self.subTest(delay=value):
+                code, text = run(["--base", "http://127.0.0.1:9", "--pages", self.pages,
+                                  "--out", os.path.join(self.tmp, "prod-" + value), "--delay", value])
+                self.assertIn("STATUS: bad-args", text)
+                self.assertNotIn("Traceback", text)
+
+    def test_forwarded_proto_other_than_http_or_https_is_refused(self):
+        code, text = run(["--base", "http://127.0.0.1:9", "--pages", self.pages,
+                          "--out", os.path.join(self.tmp, "prod"), "--host", "www.example.test",
+                          "--forwarded-proto", "ftp"])
+        self.assertIn("STATUS: bad-args", text)
+
 
 class TestComparedWithStateDiff(Base):
     def capture_both(self):
