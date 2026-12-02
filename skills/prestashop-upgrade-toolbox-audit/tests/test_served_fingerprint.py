@@ -46,9 +46,16 @@ COPY_HOME = """<html><head>
 <form action="/fr/recherche"></form><img src="//cdn.partner.test/badge.png"></body></html>"""
 
 
-def serve(pages, cookie):
+def serve(pages, cookie, hosts=None):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            if hosts is not None:
+                hosts.append(self.headers.get("Host"))
+            if self.path in REDIRECTS:
+                self.send_response(301)
+                self.send_header("Location", REDIRECTS[self.path])
+                self.end_headers()
+                return
             body = pages.get(self.path)
             if body is None:
                 self.send_response(404)
@@ -66,6 +73,9 @@ def serve(pages, cookie):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, "http://127.0.0.1:%d" % server.server_address[1]
+
+
+REDIRECTS = {"/fr/moved": "https://shop.invalid/fr/"}
 
 
 def run(argv):
@@ -89,8 +99,8 @@ class Base(unittest.TestCase):
             s.server_close()
         shutil.rmtree(self.tmp)
 
-    def site(self, pages, cookie="PrestaShop-0123456789abcdef0123456789abcdef"):
-        server, base = serve(pages, cookie)
+    def site(self, pages, cookie="PrestaShop-0123456789abcdef0123456789abcdef", hosts=None):
+        server, base = serve(pages, cookie, hosts)
         self.servers.append(server)
         return base
 
@@ -154,6 +164,47 @@ class TestCapture(Base):
             fh.write("# nothing\n")
         code, text = run(["--base", "http://127.0.0.1:9", "--pages", self.pages,
                           "--out", os.path.join(self.tmp, "prod")])
+        self.assertIn("STATUS: bad-args", text)
+
+
+class TestThroughATunnel(Base):
+    """Reading production from the server or through an SSH tunnel: the Host header is the shop's,
+    the base is the local web server, and nothing may leave the tunnel."""
+
+    def test_host_header_is_the_shop_and_domains_are_judged_against_it(self):
+        hosts = []
+        out = os.path.join(self.tmp, "prod")
+        code, text = run(["--base", self.site({"/fr/": PROD_HOME}, hosts=hosts), "--pages",
+                          self.pages, "--out", out, "--host", "shop.test"])
+        self.assertEqual(code, 0, text)
+        self.assertEqual(hosts, ["shop.test"])
+        # shop.test is the shop itself once the Host is forced: not a third-party domain
+        self.assertEqual(self.read(out, "domain"), ["cdn.partner.test", "www.googletagmanager.com"])
+
+    def test_redirect_is_not_followed_out_of_the_tunnel(self):
+        with open(self.pages, "w") as fh:
+            fh.write("/fr/moved\n")
+        out = os.path.join(self.tmp, "prod")
+        code, text = run(["--base", self.site({"/fr/": PROD_HOME}), "--pages", self.pages,
+                          "--out", out, "--host", "shop.test"])
+        self.assertEqual(code, 1)
+        self.assertIn("NOT-200 /fr/moved (301)", text)
+        self.assertFalse(os.path.exists(out))
+
+    def test_delay_spaces_the_pages(self):
+        with open(self.pages, "a") as fh:
+            fh.write("/fr/\n/fr/\n")
+        out = os.path.join(self.tmp, "prod")
+        import time as _t
+        start = _t.monotonic()
+        code, text = run(["--base", self.site({"/fr/": PROD_HOME}), "--pages", self.pages,
+                          "--out", out, "--delay", "0.3"])
+        self.assertEqual(code, 0, text)
+        self.assertGreaterEqual(_t.monotonic() - start, 0.6)
+
+    def test_bad_delay_is_refused(self):
+        code, text = run(["--base", "http://127.0.0.1:9", "--pages", self.pages,
+                          "--out", os.path.join(self.tmp, "prod"), "--delay", "-1"])
         self.assertIn("STATUS: bad-args", text)
 
 
