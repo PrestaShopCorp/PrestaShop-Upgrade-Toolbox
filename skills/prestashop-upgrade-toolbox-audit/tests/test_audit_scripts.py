@@ -11,6 +11,10 @@ Every control in this ecosystem ships with its proven failure case
   file must still be found. A normaliser that hides real changes is worse than none.
 * `test_version_mismatch_refuses` / `test_unknown_version_refuses` — a diff against the wrong
   release looks perfectly plausible; the script must refuse rather than measure.
+* `test_17_default_dirs_read_src` / `test_admin_folders_are_paired` — the 1.6 directory list on a
+  1.7+ tree, or a renamed admin folder, left real core changes unmeasured under a `diffed` status.
+* `test_unknown_dir_refuses` / `test_nothing_compared_refuses` / `test_ambiguous_admin_refuses` —
+  a run that compared nothing, or the wrong admin folder, must not end `diffed`.
 * `test_override_statuses` — NEW / EXTEND / REPLACE / IDENTICAL on a crafted override, plus the
   three flags a file listing never shows (silent core replacement, module block, orphan block).
 
@@ -113,10 +117,78 @@ class CoreDiff(unittest.TestCase):
 
     def test_unknown_version_refuses(self):
         os.remove(os.path.join(self.s, "config/settings.inc.php"))
+        write(self.s, "classes/Foo.php", CHANGED)
         rc, st, _ = run("core-diff.py", "--vanilla", self.v, "--shop", self.s)
         self.assertEqual((rc, st), (1, "no-version"))
         rc, st, _ = run("core-diff.py", "--vanilla", self.v, "--shop", self.s, "--expect-version", "1.6.1.24")
         self.assertEqual(st, "diffed")
+
+    def test_unknown_dir_refuses(self):
+        write(self.s, "classes/Foo.php", CHANGED)
+        rc, st, kv = run("core-diff.py", "--vanilla", self.v, "--shop", self.s, "--dirs", "clases")
+        self.assertEqual((rc, st), (1, "nothing-compared"))
+        self.assertEqual(kv["MISSING_DIR"], ["clases"])
+
+    def test_nothing_compared_refuses(self):
+        os.remove(os.path.join(self.v, "classes/Foo.php"))
+        write(self.v, "controllers/X.php", VANILLA_FILE)
+        write(self.s, "classes/Foo.php", CHANGED)
+        rc, st, _ = run("core-diff.py", "--vanilla", self.v, "--shop", self.s)
+        self.assertEqual((rc, st), (1, "nothing-compared"))
+
+
+def admin(root, name, page):
+    write(root, name + "/index.php", "<?php")
+    write(root, name + "/init.php", "<?php")
+    write(root, name + "/themes/default/template/page.tpl", page)
+
+
+class CoreDiff17(unittest.TestCase):
+    """A 1.7+ tree: Core/ and Adapter/ live under src/, the admin folder is renamed."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.v, self.s = os.path.join(self.tmp, "v"), os.path.join(self.tmp, "s")
+        for t in (self.v, self.s):
+            write(t, "app/AppKernel.php", "<?php class AppKernel { const VERSION = '1.7.8.11'; }")
+            write(t, "classes/C.php", "<?php class C {}")
+            write(t, "src/Adapter/A.php", VANILLA_FILE)
+        write(self.v, "install/install_version.php", "<?php define('_PS_INSTALL_VERSION_', '1.7.8.11');")
+        # the install folder, renamed or not, has index.php and init.php too: not an admin folder
+        write(self.s, "install_done/index.php", "<?php")
+        write(self.s, "install_done/init.php", "<?php")
+        write(self.s, "install_done/theme/view.php", "<?php")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_17_default_dirs_read_src(self):
+        write(self.s, "src/Adapter/A.php", CHANGED)
+        rc, st, kv = run("core-diff.py", "--vanilla", self.v, "--shop", self.s)
+        self.assertEqual((rc, st), (0, "diffed"))
+        self.assertIn("src", kv["DIRS"][0].split(","))
+        self.assertEqual(kv["FILES_CHANGED"], ["1"])
+        self.assertTrue(kv["FILE"][0].endswith("src/Adapter/A.php"))
+
+    def test_admin_folders_are_paired(self):
+        admin(self.v, "admin", "<div>{$a}</div>")
+        admin(self.s, "admin123abc", "<div>{$a}{$b}</div>")
+        rc, st, kv = run("core-diff.py", "--vanilla", self.v, "--shop", self.s)
+        self.assertEqual((rc, st), (0, "diffed"))
+        self.assertEqual(kv["ADMIN_DIR"], ["admin123abc -> admin"])
+        self.assertEqual(kv["FILES_CHANGED"], ["1"])
+        self.assertTrue(kv["FILE"][0].endswith("admin123abc/themes/default/template/page.tpl"))
+        self.assertNotIn("ADDED", kv)
+
+    def test_ambiguous_admin_refuses(self):
+        admin(self.v, "admin", "<div>{$a}</div>")
+        admin(self.s, "admin123abc", "<div>{$a}{$b}</div>")
+        admin(self.s, "admin_old", "<div>{$a}</div>")
+        rc, st, _ = run("core-diff.py", "--vanilla", self.v, "--shop", self.s)
+        self.assertEqual((rc, st), (1, "admin-unknown"))
+        rc, st, kv = run("core-diff.py", "--vanilla", self.v, "--shop", self.s, "--admin-dir", "admin123abc")
+        self.assertEqual((rc, st), (0, "diffed"))
+        self.assertEqual(kv["FILES_CHANGED"], ["1"])
 
 
 CORE_CART = """

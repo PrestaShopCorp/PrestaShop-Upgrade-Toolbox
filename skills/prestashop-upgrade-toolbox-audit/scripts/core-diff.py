@@ -20,9 +20,21 @@ reports the vendor's own changes between the two releases as the shop's customis
 perfectly plausible. This script therefore reads both versions and refuses to run when they
 disagree (or when it cannot read them and --expect-version was not given).
 
+The directories compared follow the version read: the 1.6 layout (`Core/` and `Adapter/` at the
+root) for 1.5 and 1.6, the `src/` layout for 1.7 and later. A default list measured against the
+wrong layout reads empty directories and looks complete, so the list used is printed (`DIRS=`).
+The admin folder is renamed at install time (`admin<suffix>/`) while a release ships `admin/`:
+`admin` in the list stands for the admin folder of each side, found as the root directory that
+holds `index.php`, `init.php` and `themes/`, and the two are compared with each other.
+
 Usage:
-  core-diff.py --vanilla <dir> --shop <dir> [--dirs classes,controllers,Core,Adapter,config,js,tools,webservice]
+  core-diff.py --vanilla <dir> --shop <dir> [--dirs <d1,d2,...>] [--admin-dir <shop admin folder>]
                [--expect-version 1.6.1.24] [--diff-out <file>] [--exclude <regex>]
+
+  --dirs       directories to compare (default: by version, see DEFAULT_DIRS_16/DEFAULT_DIRS).
+               A directory named here that exists on neither side is refused; a default one is
+               listed as MISSING_DIR and skipped.
+  --admin-dir  the shop's admin folder, when it cannot be found alone (several candidates).
 
   --diff-out   append the normalised hunks of every changed file to <file>, for READING. The
                figures are the measure; the hunks are what the workstream actually reviews.
@@ -37,6 +49,10 @@ STATUS values:
   no-version        — 🔴 a release version could not be read on one side and --expect-version
                       was not given: the comparison would have no proven reference
   version-mismatch  — 🔴 the vanilla tree is not the shop's release: refusing to measure
+  admin-unknown     — 🔴 `admin` is compared but its folder is found on one side only, or several
+                      folders look like it: pass --admin-dir
+  nothing-compared  — 🔴 a directory given in --dirs exists on neither side, or no file was found
+                      on both sides: the figures would measure nothing
   diffed            — figures printed
 """
 import argparse
@@ -45,7 +61,8 @@ import os
 import re
 import sys
 
-DEFAULT_DIRS = "classes,controllers,Core,Adapter,config,js,tools,webservice"
+DEFAULT_DIRS_16 = "classes,controllers,Core,Adapter,config,js,tools,webservice,admin"
+DEFAULT_DIRS = "classes,controllers,src,app,config,js,pdf,mails,tools,webservice,admin"
 EXTS = (".php", ".js", ".tpl")
 
 
@@ -74,21 +91,38 @@ def normalise(path):
     return [s for s in re.split(r"(?<=[;{}])", t) if s]
 
 
-def walk(root, dirs):
+def find_admin(root):
+    """Root directories that look like the back office: index.php, init.php and themes/ (the
+    install folder, even renamed, has index.php and init.php but theme/, not themes/)."""
+    out = []
+    for d in sorted(os.listdir(root)):
+        p = os.path.join(root, d)
+        if (os.path.isfile(os.path.join(p, "index.php")) and os.path.isfile(os.path.join(p, "init.php"))
+                and os.path.isdir(os.path.join(p, "themes"))):
+            out.append(d)
+    return out
+
+
+def walk(root, dirs, rename=None):
+    """Relative paths of the files to compare; `rename` maps a directory of this side to the
+    name it is reported under (the vanilla admin/ under the shop's admin folder name)."""
     out = set()
     for d in dirs:
         base = os.path.join(root, d)
         for dp, _, fs in os.walk(base):
             for f in fs:
                 if f.endswith(EXTS):
-                    out.add(os.path.relpath(os.path.join(dp, f), root))
+                    rel = os.path.relpath(os.path.join(dp, f), root)
+                    if rename and d in rename:
+                        rel = rename[d] + rel[len(d):]
+                    out.add(rel)
     return out
 
 
 def main():
     ap = argparse.ArgumentParser(add_help=True)
     ap.add_argument("--vanilla"); ap.add_argument("--shop")
-    ap.add_argument("--dirs", default=DEFAULT_DIRS)
+    ap.add_argument("--dirs"); ap.add_argument("--admin-dir")
     ap.add_argument("--expect-version"); ap.add_argument("--diff-out"); ap.add_argument("--exclude")
     try:
         a = ap.parse_args()
@@ -108,13 +142,41 @@ def main():
     elif vv != sv:
         print("STATUS: version-mismatch (vanilla %s, shop %s)" % (vv, sv)); return 1
 
-    dirs = [d for d in a.dirs.split(",") if d]
-    van, shop = walk(a.vanilla, dirs), walk(a.shop, dirs)
+    version = a.expect_version or vv or sv
+    explicit = a.dirs is not None
+    dirs = [d for d in (a.dirs if explicit else
+                        DEFAULT_DIRS_16 if re.match(r"1\.[0-6]\.", version) else DEFAULT_DIRS).split(",") if d]
+    print("DIRS=%s" % ",".join(dirs))
+    vdirs, sdirs, rename = list(dirs), list(dirs), {}
+    if "admin" in dirs:
+        va = find_admin(a.vanilla)
+        sa = [a.admin_dir] if a.admin_dir else find_admin(a.shop)
+        if a.admin_dir and not os.path.isdir(os.path.join(a.shop, a.admin_dir)):
+            print("STATUS: bad-args (--admin-dir %s is not a directory of the shop)" % a.admin_dir); return 1
+        if not va and not sa:
+            pass                                       # no admin on either side: MISSING_DIR below
+        elif len(va) != 1 or len(sa) != 1:
+            print("ADMIN_CANDIDATES=vanilla:%s shop:%s" % (",".join(va) or "-", ",".join(sa) or "-"))
+            print("STATUS: admin-unknown (pass --admin-dir with the shop's admin folder)"); return 1
+        else:
+            print("ADMIN_DIR=%s -> %s" % (sa[0], va[0]))
+            vdirs[vdirs.index("admin")], sdirs[sdirs.index("admin")] = va[0], sa[0]
+            rename = {va[0]: sa[0]}
+    missing = [d for d, x, y in zip(dirs, vdirs, sdirs)
+               if not os.path.isdir(os.path.join(a.vanilla, x)) and not os.path.isdir(os.path.join(a.shop, y))]
+    for d in missing:
+        print("MISSING_DIR=%s" % d)
+    if explicit and missing:
+        print("STATUS: nothing-compared (--dirs names %s, found on neither side)" % ",".join(missing)); return 1
+    van, shop = walk(a.vanilla, vdirs, rename), walk(a.shop, sdirs)
     exc = re.compile(a.exclude) if a.exclude else None
     raw_diff = comment_only = 0
     changed = []
+    back = {v: k for k, v in rename.items()}
     for rel in sorted(van & shop):
-        pv, ps = os.path.join(a.vanilla, rel), os.path.join(a.shop, rel)
+        top, _, rest = rel.partition(os.sep)
+        pv = os.path.join(a.vanilla, back[top], rest) if top in back else os.path.join(a.vanilla, rel)
+        ps = os.path.join(a.shop, rel)
         if open(pv, "rb").read() == open(ps, "rb").read():
             continue
         raw_diff += 1
@@ -148,6 +210,8 @@ def main():
         print("FILE=%d\t+%d\t-%d\t%s%s" % (c[0], c[1], c[2], c[3], "\t(excluded)" if c in excluded else ""))
     for f in added:
         print("ADDED=%s" % f)
+    if not van & shop:
+        print("STATUS: nothing-compared (no file found on both sides in %s)" % ",".join(dirs)); return 1
     print("STATUS: diffed")
     return 0
 
