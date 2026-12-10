@@ -150,7 +150,8 @@ symptom reaches you as "the site is broken".
   `STATUS: as-declared` after every fresh import;
 - the transplant done by script — target backed up under a dated name, clone dump kept, prefix
   renamed (`landing_check.py prefix`, `STATUS: renamed`), three cookie keys copied, theme set —
-  and the clean-up after it (`landing_check.py leftovers`, `STATUS: clean`);
+  and the clean-up after it (`landing_check.py leftovers`, `STATUS: clean`; a module awaiting its
+  vendor's version for the target is listed in `--keep`, never removed);
 - `scripts/check-password-lineage.py` passes, including the effective-key and end-to-end checks;
 - the files are over — `img/`, `download/`, `upload/`, overridden `mails/` — and the derivatives
   regenerated, both **measured**, not assumed;

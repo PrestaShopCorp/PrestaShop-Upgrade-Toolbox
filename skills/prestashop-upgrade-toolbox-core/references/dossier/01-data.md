@@ -18,7 +18,10 @@ settings.inc.php on the source, of app/config/parameters.php on the new install;
 how PHP runs on that install; SHELL_CMD: a shell where the new install's files are). The registry
 is `containment.tsv`. The clone is disposable, so its two rows are run when the hop happens and
 cite the log saved then; `myisam-decisions.tsv` holds a signed decision for each table left on
-MyISAM, if any. A row run by hand cites its output saved under `logs/`: a result without its log is not a proof.
+MyISAM, if any. A module kept but awaiting its vendor's version for the target keeps its rows until
+the modules step installs it: list it with its reason in `awaited-modules.tsv` and add
+`--keep {dossier}/awaited-modules.tsv` to the leftovers row; remove the line once the module is
+installed. A row run by hand cites its output saved under `logs/`: a result without its log is not a proof.
 
 | Control | Command | Expected | Result |
 |---|---|---|---|

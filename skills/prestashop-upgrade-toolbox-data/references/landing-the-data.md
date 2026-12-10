@@ -59,7 +59,8 @@ Remove the first two with their dependent rows (hook attachments, per-shop rows,
 accesses), and fill or remove the third with a written decision per entity type. **A module kept
 but not yet available for the target** (its vendor's version is awaited) is a ghost too: keep its
 rows and tables until the modules step installs it, and only then remove what is left — removing
-it here loses its data. Write down the id of every module row the clean-up removes: a day-J data
+it here loses its data. List it in `--keep` with its reason, so the leftovers count does not
+push its removal. Write down the id of every module row the clean-up removes: a day-J data
 script of a rewritten module may need the old module's id after its row is gone.
 **A back-office account created for acceptance disappears with every import**: recreate it by a
 script after each transplant, and remove it before the cutover. It is a replay
