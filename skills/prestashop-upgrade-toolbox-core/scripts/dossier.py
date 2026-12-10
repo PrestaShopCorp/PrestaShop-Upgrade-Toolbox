@@ -183,7 +183,10 @@ PASSING = {
 MARKER = re.compile(r"<!-- step: (\S+) · skill: (\S+) · status: (\S+) -->")
 DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 STATUS = re.compile(r"STATUS: ([a-z-]+)")
-LOG = re.compile(r"logs/[A-Za-z0-9._-]+")
+# A log of the dossier: under logs/, subfolders included (`run` writes flat, an operator may not).
+LOG = re.compile(r"logs/(?:[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+")
+# An argument `<label>=<path>` whose path is a placeholder: `--items tables={dossier}/tables.txt`.
+LABELLED = re.compile(r"^[A-Za-z0-9_-]+=\{")
 # The command cell of a gate row starts with the script it runs, in backticks.
 SCRIPT = re.compile(r"^`([\w.-]+\.(?:py|sh|php))\b")
 BEGIN, END = "<!-- steps:begin -->", "<!-- steps:end -->"
@@ -235,26 +238,44 @@ def cells(line):
     return [c.strip() for c in line.strip().strip("|").split("|")]
 
 
+def tables(text):
+    """The tables of a step file: runs of consecutive lines starting with `|`, as
+    [(line number, cells)]."""
+    out, cur = [], []
+    for n, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith("|"):
+            cur.append((n, cells(line)))
+        elif cur:
+            out.append(cur); cur = []
+    if cur:
+        out.append(cur)
+    return out
+
+
 def gate_rows(text):
-    """Gate rows are the table rows whose second cell STARTS with a script between backticks — and
-    only those: a row of another table that merely mentions a control is not a gate row.
+    """Gate rows are the rows of the GATE TABLE whose second cell STARTS with a script between
+    backticks. The gate table is the table holding at least one row that runs a known control —
+    found by its content, not its heading, which the dossier's language translates. A row of
+    another table (a workaround on `parameters.php`, a day's log naming a script) is not a gate
+    row, whatever its second cell starts with.
     Returns (control, expected, result, label) per row naming a known control, the scripts named
-    that are not known controls, and the gate rows that do not have exactly four cells."""
+    that are not known controls (script, label, line), and the gate rows that do not have exactly
+    four cells (label, cells, line)."""
     rows, unknown, malformed = [], [], []
-    for line in text.splitlines():
-        if not line.lstrip().startswith("|"):
-            continue
-        c = cells(line)
+    for table in tables(text):
         # The script is named exactly: "my-smoke.py" is not "smoke.py".
-        m = SCRIPT.match(c[1]) if len(c) > 1 else None
-        if not m:
+        hits = [(n, c, SCRIPT.match(c[1]) if len(c) > 1 else None) for n, c in table]
+        if not any(m and m.group(1) in PASSING for _, _, m in hits):
             continue
-        if len(c) != 4:
-            malformed.append((c[0], len(c)))
-        elif m.group(1) in PASSING:
-            rows.append((m.group(1), c[2], c[3], c[0]))
-        else:
-            unknown.append((m.group(1), c[0]))
+        for n, c, m in hits:
+            if not m:
+                continue
+            if len(c) != 4:
+                malformed.append((c[0], len(c), n))
+            elif m.group(1) in PASSING:
+                rows.append((m.group(1), c[2], c[3], c[0]))
+            else:
+                unknown.append((m.group(1), c[0], n))
     return rows, unknown, malformed
 
 
@@ -267,12 +288,21 @@ def template_controls(step):
         return collections.Counter(r[0] for r in gate_rows(fh.read())[0])
 
 
+def log_file(folder, cited):
+    """The file of a cited log, or None: not a file, or a path climbing out of logs/."""
+    if ".." in cited.split("/"):
+        return None
+    path = os.path.join(folder, cited)
+    return path if os.path.isfile(path) else None
+
+
 def logged_status(folder, result):
     """The last STATUS of the log a result cites, or None when it cites none or the log is gone."""
     m = LOG.search(result)
-    if not m or not os.path.isfile(os.path.join(folder, m.group(0))):
+    path = log_file(folder, m.group(0)) if m else None
+    if not path:
         return None
-    with open(os.path.join(folder, m.group(0)), encoding="utf-8", errors="replace") as fh:
+    with open(path, encoding="utf-8", errors="replace") as fh:
         found = STATUS.findall(fh.read())
     return found[-1] if found else None
 
@@ -321,7 +351,7 @@ def proven_cell(folder, cell):
     if cell.startswith("n/a:") and len(cell) > 5:
         return True
     logs = LOG.findall(cell)
-    return bool(logs) and all(os.path.isfile(os.path.join(folder, l)) for l in logs)
+    return bool(logs) and all(log_file(folder, l) for l in logs)
 
 
 def row_state(folder, wanted, result):
@@ -410,16 +440,17 @@ def verify(folder, write):
             continue
         status = m.group(3)
         rows, unknown, malformed = gate_rows(text)
-        for label, n in malformed:
-            bad_gate.append("%s.md: %s has %d cells — a gate row has exactly four" % (step, label, n))
+        for label, n, line in malformed:
+            bad_gate.append("%s.md:%d: %s has %d cells — a gate row has exactly four"
+                            % (step, line, label, n))
         dropped = template_controls(step) - collections.Counter(r[0] for r in rows)
         for control in sorted(dropped.elements()):
             bad_gate.append("%s.md: the template gates on %s and no row of this step does — keep the "
                             "row, and write `n/a: <reason>` in its result if it does not apply"
                             % (step, control))
-        for script, label in unknown:
-            bad_gate.append("%s.md: %s names %s, which is not a known control"
-                            % (step, label or "a gate row", script))
+        for script, label, line in unknown:
+            bad_gate.append("%s.md:%d: %s names %s, which is not a known control"
+                            % (step, line, label or "a gate row", script))
         if not rows:
             bad_gate.append("%s.md: no gate row names a known control" % step)
         proven = 0
@@ -441,6 +472,9 @@ def verify(folder, write):
                 why = ("no result" if not result else
                        "no dated passing STATUS line" if not (DATE.search(result) and seen
                                                             and seen[-1] in wanted) else
+                       "it cites %s, which is not a file of the dossier — a result typed by hand proves only "
+                       "that someone typed it" % LOG.search(result).group(0)
+                       if LOG.search(result) and not log_file(folder, LOG.search(result).group(0)) else
                        "it cites no log of logs/ whose last STATUS is %s — a result typed by hand "
                        "proves only that someone typed it" % seen[-1])
                 unproven.append("%s.md: %s — %s" % (step, label or control, why))
@@ -1319,9 +1353,11 @@ def run(folder, step):
             continue
         # An input of this dossier that does not exist yet (a capture not taken, a routes file not
         # written) means the row is not ready — not that the control failed.
-        absent = [os.path.relpath(arg, folder) for j, (tok, arg) in enumerate(zip(raw, argv))
+        # `label={dossier}/file` (coverage-check.py --items) names a file after its `=`.
+        paths = [arg.split("=", 1)[1] if LABELLED.match(tok) else arg for tok, arg in zip(raw, argv)]
+        absent = [os.path.relpath(path, folder) for j, (tok, path) in enumerate(zip(raw, paths))
                   if ("{captures}" in tok or "{dossier}" in tok)
-                  and not (j and raw[j - 1] == "--out") and not os.path.exists(arg)]
+                  and not (j and raw[j - 1] == "--out") and not os.path.exists(path)]
         absent += [m.group(0)[1:-1] for tok, arg in zip(raw, argv)
                    for m in PLACEHOLDER.finditer(tok)
                    if m.group(3) in PATH_KEYS and not os.path.exists(arg)]
