@@ -55,7 +55,8 @@ while True:
     elif method == "Runtime.evaluate":
         expr = msg["params"]["expression"]
         if "responseStatus" in expr:
-            res = {"result": {"value": int(os.environ.get("FAKE_STATUS", "200"))}}
+            res = {"result": {"value": {"status": int(os.environ.get("FAKE_STATUS", "200")),
+                                        "not_loaded": int(os.environ.get("FAKE_NOT_LOADED", "0"))}}}
         elif mode == "js-error":
             res = {"result": {}, "exceptionDetails": {"text": "Uncaught", "exception": {"description": "ReferenceError: boom"}}}
         else:
@@ -127,6 +128,21 @@ class Browser(unittest.TestCase):
         self.assertEqual(res["status"], 503)
         self.assertEqual(res["value"], {"answer": 42})
         self.assertEqual(res["png"], b"PNGDATA")
+
+    def test_images_still_loading_are_counted(self):
+        os.environ["FAKE_NOT_LOADED"] = "6"
+        try:
+            with browser.Renderer(self.fake) as r:
+                res = r.render("http://shop.test/", browser.DESKTOP, "facts()", png=True)
+        finally:
+            del os.environ["FAKE_NOT_LOADED"]
+        self.assertEqual(res["status"], 200)
+        self.assertEqual(res["images_not_loaded"], 6)
+
+    def test_settle_awaits_the_images_it_scrolls_to(self):
+        # The fake cannot load an image: the script itself must wait for them and count them.
+        self.assertIn("!i.complete", browser.SETTLE)
+        self.assertIn("not_loaded", browser.SETTLE)
 
     def test_a_page_script_error_fails_loudly(self):
         os.environ["FAKE_MODE"] = "js-error"

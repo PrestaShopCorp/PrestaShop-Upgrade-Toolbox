@@ -199,6 +199,15 @@ class ChildTheme(unittest.TestCase):
         self.assertIn("STATUS: failed", self.cli("enable", "--name", "maison", "--php-cmd", php,
                                                  "--root", "/srv")[1])
 
+    def test_a_fallback_that_got_no_stdin_says_so(self):
+        # docker exec without -i: the console's arguments reach PHP, the fallback script does not.
+        php = self.fake_php()
+        self.env.update(FAKE_CONSOLE="Cannot build Language context", FAKE_FALLBACK="")
+        code, out = self.cli("enable", "--name", "maison", "--php-cmd", php, "--root", "/srv")
+        self.assertEqual(code, 1, out)
+        self.assertIn("STATUS: failed", out)
+        self.assertIn("docker exec needs -i", out)
+
     def test_another_console_error_fails_without_fallback(self):
         php = self.fake_php()
         self.env["FAKE_CONSOLE"] = "[ERROR] The theme is invalid"
