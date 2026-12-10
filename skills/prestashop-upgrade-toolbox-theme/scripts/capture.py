@@ -21,6 +21,8 @@ palette and fonts are TAKEN from the old shop, never invented.
    error, a maintenance page, a login redirect followed to a 200 elsewhere is caught by the text
    floor) or that holds less visible text than --min-text is marked not ok, its reason written,
    and the run ends incomplete. file:// pages have no status: they are judged on their text only.
+   A page whose images were still loading once it was scrolled and awaited is marked not ok the
+   same way: its shot shows empty image blocks the page does have.
 
 Usage:
   capture.py --base <url> --pages "<name>=<path> …" --out <dir> [--viewports desktop,mobile]
@@ -41,8 +43,8 @@ STATUS values:
   exists      — the output folder already holds a capture (nothing written)
   no-browser  — no Chrome or Chromium found, or it did not start
   failed      — the browser could not load or read a page (reason printed)
-  incomplete  — at least one page answered an error or was too empty to count (listed); what was
-                captured is kept
+  incomplete  — at least one page answered an error, was too empty to count, or still had images
+                loading (listed); what was captured is kept
   captured    — every page and viewport was captured
 """
 import datetime
@@ -204,6 +206,7 @@ def main(argv):
                 facts = value.get("measures") or {}
                 status = int(res.get("status") or 0)
                 chars = int(facts.get("text_chars") or 0)
+                not_loaded = int(res.get("images_not_loaded") or 0)
                 why = ""
                 if res.get("error"):
                     why = "did not load: %s" % res["error"]
@@ -211,9 +214,13 @@ def main(argv):
                     why = "HTTP %s" % (status or "unknown")
                 elif chars < min_text:
                     why = "only %d characters of visible text (floor %d)" % (chars, min_text)
+                elif not_loaded:
+                    why = "%d image(s) still loading after the scroll: the shot shows them empty" % (
+                        not_loaded)
                 key = "%s/%s" % (name, vp)
                 measures["pages"][key] = {"url": url, "status": status, "ok": not why,
-                                          "why": why, "measures": facts}
+                                          "why": why, "images_not_loaded": not_loaded,
+                                          "measures": facts}
                 if res.get("png"):
                     with open(os.path.join(out, "%s-%s.png" % (name, vp)), "wb") as fh:
                         fh.write(res["png"])

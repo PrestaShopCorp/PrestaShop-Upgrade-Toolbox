@@ -47,16 +47,29 @@ MOBILE = (375, 812, True)
 CANDIDATES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
 # macOS: the application bundles, by identifier.
 BUNDLES = (("com.google.Chrome", "Google Chrome"), ("org.chromium.Chromium", "Chromium"))
-# Scroll the page down and back, so lazy images and blocks load before anything is read.
+# Scroll the page down and back, so lazy images and blocks load before anything is read. Scrolling
+# only STARTS a lazy image: at each step the images in view are awaited (STEP_WAIT_MS each step,
+# SETTLE_WAIT_MS in all), and the rendered images still loading at the end are counted, so that a
+# page shot with empty image blocks is reported instead of passing for complete.
+STEP_WAIT_MS, SETTLE_WAIT_MS = 3000, 15000
 SETTLE = """(async () => {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const end = Date.now() + %d;
   const h = Math.min(document.documentElement.scrollHeight, 24000);
-  for (let y = 0; y < h; y += 700) { window.scrollTo(0, y); await new Promise(r => setTimeout(r, 60)); }
+  const rendered = i => i.getClientRects().length > 0 && (i.currentSrc || i.src);
+  const loading = top => [...document.images].filter(i => rendered(i) && !i.complete && top(i));
+  const inView = i => { const r = i.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+  const settle = async () => { const stop = Math.min(end, Date.now() + %d);
+    while (Date.now() < stop && loading(inView).length) { await sleep(100); } };
+  for (let y = 0; y < h; y += 700) { window.scrollTo(0, y); await sleep(60); await settle(); }
   window.scrollTo(0, 0);
+  await settle();
   if (document.fonts && document.fonts.ready) { await document.fonts.ready; }
-  await new Promise(r => setTimeout(r, 400));
+  await sleep(400);
   const nav = performance.getEntriesByType('navigation')[0];
-  return nav && nav.responseStatus ? nav.responseStatus : 0;
-})()"""
+  return {status: nav && nav.responseStatus ? nav.responseStatus : 0,
+          not_loaded: loading(i => i.getBoundingClientRect().top + scrollY < h).length};
+})()""" % (SETTLE_WAIT_MS, STEP_WAIT_MS)
 MAX_SHOT_HEIGHT = 16000
 
 
@@ -209,8 +222,10 @@ class Chrome:
         return res.get("result", {}).get("value")
 
     def render(self, url, viewport=DESKTOP, expression=None, png=False, cookie=""):
-        """{status, value, png[, error]}: the document's HTTP status, the expression's value, a full
-        page PNG; `error` when the page did not load at all (status 0, nothing else read)."""
+        """{status, images_not_loaded, value, png[, error]}: the document's HTTP status, the number
+        of rendered images still loading once the page was scrolled and awaited, the expression's
+        value, a full page PNG; `error` when the page did not load at all (status 0, nothing else
+        read)."""
         width, height, mobile = viewport
         target = self.send("Target.createTarget", {"url": "about:blank"})["targetId"]
         session = self.send("Target.attachToTarget", {"targetId": target,
@@ -235,7 +250,9 @@ class Chrome:
                 # page that did not load, for the caller to judge — never rendered as the page.
                 return {"status": 0, "error": nav["errorText"], "value": None, "png": None}
             self.wait_event("Page.loadEventFired", session)
-            out = {"status": self.evaluate(session, SETTLE) or 0, "value": None, "png": None}
+            settled = self.evaluate(session, SETTLE) or {}
+            out = {"status": settled.get("status") or 0,
+                   "images_not_loaded": settled.get("not_loaded") or 0, "value": None, "png": None}
             if expression:
                 out["value"] = self.evaluate(session, expression)
             if png:
@@ -258,7 +275,7 @@ class Renderer:
 
     A probe command receives <url> <width> <height> <mobile|desktop> <expression file or -> <png 0|1>
     (and the session cookie, if any, in $MT_COOKIE)
-    and prints {"status": …, "value": …, "png": <base64 or null>[, "error": …]}. It makes every check that
+    and prints {"status": …, "value": …, "png": <base64 or null>[, "images_not_loaded": n][, "error": …]}. It makes every check that
     needs a browser testable without one, and lets an operator plug another renderer in.
     """
 
