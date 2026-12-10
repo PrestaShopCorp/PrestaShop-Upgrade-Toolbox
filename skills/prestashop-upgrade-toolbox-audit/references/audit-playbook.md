@@ -606,8 +606,9 @@ listed with its fate; orphan keys of uninstalled modules are counted.
 ## Baselines — capture them while the old front still runs
 
 Once the old front is switched off, nothing can be compared with it any more. Capture now, from
-the **live shop**, everything acceptance will need to prove "same as before". A copy is not a
-reference: it is frozen at a date, its guardrails cut services, its server is not production's.
+the **live shop**, everything acceptance will need to prove "same as before" and that can be read
+without writing — production is read only. A copy is not a reference: it is frozen at a date, its
+guardrails cut services, its server is not production's.
 
 - **what production serves**: `scripts/served_fingerprint.py` reads a list of pages — at least one
   of each type, and each language — over HTTP, GET only, and records the modules the pages load,
@@ -623,7 +624,12 @@ reference: it is frozen at a date, its guardrails cut services, its server is no
   list of outgoing links and blocks shown — a removed block is visible only against a list;
 - **reference carts**: a handful of carts covering the price rules that matter (cumulative
   discounts, a voucher, a free-shipping threshold, a tax exemption, a multi-carrier order), with
-  their totals line by line;
+  their totals line by line. A cart is a write, so **never on production**: a person builds them
+  in the browser on the reference copy (the old version, the same data), and writes down each
+  cart's definition — customer or group, country, lines, voucher, carrier — so the same carts are
+  built again on the staging. This check stays with a person: discounts combine rules per customer
+  group, product, category, quantity and date, too many cases for a script to cover, and a price
+  is too important to trust to one that covers some of them. Never place an order to read a total;
 - **volumes**: e-mails sent per type and per day, orders per state, the run frequency and output
   size of every scheduled job and file exchange (I);
 - **response times** of the pages above (K).
