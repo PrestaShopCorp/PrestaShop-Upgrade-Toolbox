@@ -16,6 +16,6 @@ sync:erp	none				n/a: this example shop has no ERP connector
 newsletter:connector	none				n/a: this example shop has no newsletter connector
 feeds:catalogue	cmd	crontab -l 2>/dev/null | grep -c 'feed' || true	0	~[1-9][0-9]*	cutover step "reinstall the feed jobs"
 webservice:api	sql	SELECT value FROM @P@configuration WHERE name = 'PS_WEBSERVICE' AND id_shop IS NULL	0	1	cutover step "re-enable the web service"
-vendor:upgrade-apis	none				n/a: the database has no switch for it — every hop container resolves the vendor's update and marketplace hosts to 127.0.0.1 (the chain script's --add-host), checked with getent hosts inside the container before each hop and logged in 01-data.md
+vendor:upgrade-apis	none				n/a: the database has no switch for it — every hop container resolves the vendor's update and marketplace hosts to 127.0.0.1 (the chain script's --add-host), checked with getent hosts inside the container before each hop and logged in 01-data.md; the marketplace host is never reopened
 scheduled-jobs:shop	cmd	crontab -l 2>/dev/null | grep -vc '^#' || true	0	~[1-9][0-9]*	cutover step "install the production crontab"
 privacy:customer-emails	sql	SELECT COUNT(*) FROM @P@customer WHERE email <> '' AND email NOT IN ('anonymous@psgdpr.com','anonymous@anonymous.com') AND email NOT LIKE '%@example.test'	0	~[1-9][0-9]*	cutover step "production database transplanted without anonymisation" — example.test is the reserved domain the copy was anonymised to
