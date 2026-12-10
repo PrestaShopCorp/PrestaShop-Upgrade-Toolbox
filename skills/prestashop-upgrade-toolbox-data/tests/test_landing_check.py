@@ -9,6 +9,11 @@ The cases that matter are the RED ones:
   table of the shorter one.
 * `test_ghost_module_and_dead_tab` — a module row with no folder, a menu entry of a removed module.
 * `test_supplier_without_translation` — the entity that made a real target answer 500.
+* `test_long_list_says_it_was_cut` — 60 ghosts printed as 50 names with nothing to say 10 were
+  missing.
+* `test_kept_module_does_not_block_clean` / `test_stale_keep_entry_blocks_clean` — a module
+  awaiting its vendor's version keeps its rows (removing them loses its upgrade path) without
+  blocking the gate, and a --keep entry that is no longer a ghost cannot linger.
 * `test_empty_listing_is_not_clean` — a listing that failed must not read as "every module has
   its folder".
 
@@ -116,9 +121,51 @@ class TestLeftovers(Base):
         # Every other count answers 0.
         self.answers(list(pairs.items()) + [("SELECT COUNT(*)", "0")])
 
-    def leftovers(self):
+    def leftovers(self, *extra):
         return self.run_main("leftovers", "--sql-cmd", self.cmd, "--prefix", "ab12_",
-                             "--shell-cmd", self.cmd, "--root", "/var/www/html")
+                             "--shell-cmd", self.cmd, "--root", "/var/www/html", *extra)
+
+    def keep_file(self, text):
+        path = os.path.join(self.tmp, "awaited-modules.tsv")
+        with open(path, "w") as fh:
+            fh.write(text)
+        return path
+
+    def test_long_list_says_it_was_cut(self):
+        gone = "\\n".join("gone%02d" % i for i in range(60))
+        self.base_answers(**{"SELECT name FROM ab12_module":
+                             "ps_banner\\nps_checkout\\nps_mainmenu\\n" + gone})
+        rc, out = self.leftovers()
+        self.assertIn("GHOST_MODULES=60", out)
+        self.assertEqual(out.count("  GHOST "), 50)
+        self.assertIn("GHOST_TRUNCATED=10", out)
+
+    def test_kept_module_does_not_block_clean(self):
+        self.base_answers(**{"SELECT name FROM ab12_module":
+                             "ps_banner\\nps_checkout\\nps_mainmenu\\nawaited_pay",
+                             "FROM ab12_tab": "ps_mainmenu\\nawaited_pay"})
+        rc, out = self.leftovers()
+        self.assertIn("STATUS: leftovers", out)
+        keep = self.keep_file("# kept for step 02\nawaited_pay\tvendor's 9.x version awaited\n")
+        rc, out = self.leftovers("--keep", keep)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("KEPT_FOR_MODULES=1", out)
+        self.assertIn("GHOST_MODULES=0", out)
+        self.assertIn("STATUS: clean", out)
+
+    def test_stale_keep_entry_blocks_clean(self):
+        self.base_answers()
+        keep = self.keep_file("ps_checkout\tawaited\n")
+        rc, out = self.leftovers("--keep", keep)
+        self.assertEqual(rc, 1)
+        self.assertIn("STALE-KEEP ps_checkout", out)
+        self.assertIn("STATUS: leftovers", out)
+
+    def test_keep_line_without_reason_is_refused(self):
+        self.base_answers()
+        rc, out = self.leftovers("--keep", self.keep_file("awaited_pay\n"))
+        self.assertIn("STATUS: bad-args", out)
+        self.assertIn("a line is <module><TAB><reason>", out)
 
     def test_clean(self):
         self.base_answers()
