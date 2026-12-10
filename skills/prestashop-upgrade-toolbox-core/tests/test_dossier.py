@@ -324,6 +324,62 @@ class TestCheck(Base):
         code, out = run(["check", "--dir", self.dir])
         self.assertIn("STATUS: consistent", out)
 
+    def test_workaround_row_naming_a_php_file_is_not_a_gate_row(self):
+        # The workarounds table of the audit step: a cell may start with a file name in backticks.
+        self.edit("00-audit.md", lambda t: t.replace(
+            "| Date | Workaround | Consequence for the audit |\n|---|---|---|\n",
+            "| Date | Workaround | Consequence for the audit |\n|---|---|---|\n"
+            "| 2026-01-01 | `parameters.php` regenerated locally | customer logins cannot be tested |\n", 1))
+        code, out = run(["check", "--dir", self.dir, "--write"])
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("BAD-GATE", out)
+
+    def test_malformed_gate_row_is_cited_by_line(self):
+        self.edit("04-integrity.md", lambda t: t.replace("| ok | |", "| ok | | extra |", 1))
+        with open(self.path("04-integrity.md"), encoding="utf-8") as fh:
+            line = next(n for n, l in enumerate(fh, 1) if "| ok | | extra |" in l)
+        code, out = run(["check", "--dir", self.dir])
+        self.assertIn("04-integrity.md:%d:" % line, out)
+
+    def test_translated_gate_table_is_still_read(self):
+        # The dossier is written in the merchant's language, headings included.
+        for step in ("00-audit", "01-data", "02-modules", "03-theme", "04-integrity", "05-cutover"):
+            self.edit(step + ".md", lambda t: t.replace("| Control | Command | Expected | Result |",
+                                                        "| Contrôle | Commande | Attendu | Résultat |"))
+        self.edit("04-integrity.md", lambda t: t.replace("`smoke.py", "`my-own-smoke.py"))
+        code, out = run(["check", "--dir", self.dir])
+        self.assertIn("STATUS: bad-gate", out)
+        self.assertIn("my-own-smoke.py, which is not a known control", out)
+
+    def test_log_in_a_subfolder_proves(self):
+        self.prove_audit()
+        os.makedirs(self.path("logs/run2"))
+        for name in ("containment-ref-lint.log", "containment-ref-verify.log"):
+            os.rename(self.path("logs/" + name), self.path("logs/run2/" + name))
+        self.edit("00-audit.md", lambda t: t.replace("logs/containment", "logs/run2/containment"))
+        self.set_status("00-audit", "done")
+        code, out = run(["check", "--dir", self.dir, "--write"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("STEP=00-audit STATUS=done GATE_PROVEN=5/5", out)
+
+    def test_cited_path_that_is_not_a_file_is_named(self):
+        self.prove_audit()
+        os.makedirs(self.path("logs/run2"))
+        self.edit("00-audit.md", lambda t: t.replace("logs/containment-ref-lint.log", "logs/run2", 1))
+        self.set_status("00-audit", "done")
+        code, out = run(["check", "--dir", self.dir])
+        self.assertIn("STATUS: unproven", out)
+        self.assertIn("it cites logs/run2, which is not a file of the dossier", out)
+
+    def test_log_path_climbing_out_of_logs_proves_nothing(self):
+        self.prove_audit()
+        os.rename(self.path("logs/containment-ref-lint.log"), self.path("lint.log"))
+        self.edit("00-audit.md", lambda t: t.replace("logs/containment-ref-lint.log",
+                                                     "logs/../lint.log", 1))
+        self.set_status("00-audit", "done")
+        code, out = run(["check", "--dir", self.dir])
+        self.assertIn("STATUS: unproven", out)
+
     def test_removed_marker_is_bad_status(self):
         self.edit("01-data.md", lambda t: re.sub(r"<!-- step: .*? -->\n", "", t, count=1))
         code, out = run(["check", "--dir", self.dir])
@@ -638,6 +694,27 @@ class TestRun(Base):
         self.profile("source", "source")
         code, out = self.capture("source", only="accounting,nope")
         self.assertIn("STATUS: bad-args", out)
+
+    def test_run_reads_the_path_of_a_labelled_argument(self):
+        # coverage-check.py --items <label>=<file>: the file is the part after `=`.
+        tree = os.path.join(self.tmp, "tree")
+        os.makedirs(os.path.join(tree, "config"))
+        open(os.path.join(tree, "config", "config.inc.php"), "w").close()
+        os.makedirs(self.path("audit"))
+        with open(self.path("items-tables.txt"), "w") as fh:
+            fh.write("ps_orders\n")
+        with open(self.path("source.local.env"), "w") as fh:
+            fh.write("SIDE=source\nTREE=%s\n" % tree)
+        self.edit("00-audit.md", lambda t: t.replace(
+            "--reports {dossier}/audit` | covered",
+            "--reports {dossier}/audit --items tables={dossier}/items-tables.txt` | covered", 1))
+        code, out = self.cli("run", "--dir", self.dir, "--step", "00-audit")
+        self.assertNotIn("not-ready Every item cited", out)
+        self.assertRegex(self.result_of("00-audit", "Every item cited by a report"), r"STATUS: \S+ · logs/")
+        os.remove(self.path("items-tables.txt"))
+        self.edit("00-audit.md", lambda t: re.sub(r"(\| covered \| )[^|]*\|", r"\1|", t, count=1))
+        code, out = self.cli("run", "--dir", self.dir, "--step", "00-audit")
+        self.assertIn("not-ready Every item cited by a report              missing items-tables.txt", out)
 
     def test_run_before_any_capture_writes_nothing(self):
         before = open(self.path("05-cutover.md"), encoding="utf-8").read()
