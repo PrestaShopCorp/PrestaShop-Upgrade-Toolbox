@@ -48,8 +48,16 @@ Consequences to plan for **before** naming a date:
   and the hop still exits 0. On a real chain the list held a payment module whose table carried a
   payment eligibility per customer. Offline, the same check judged no module incompatible. So:
   - **every hop runs offline**: the hop's container resolves the vendor's hosts to nowhere
-    (`--add-host <api host>:127.0.0.1` for each, the module marketplace and the update API) —
-    a channel of the containment registry, probed before the first hop;
+    (`--add-host <api host>:127.0.0.1` for each) — a channel of the containment registry, probed
+    before the first hop. Read the hosts from the tool's own code for the version pinned; they are
+    not all equal:
+    - the **module marketplace API** (`api.addons.prestashop.com` in the tool's code) receives the
+      module list and its answers decide the uninstalls: it is **never** reopened, whatever blocks;
+    - the **distribution and update APIs** (`api.prestashop.com`, `api.prestashop-project.org`)
+      are asked for release metadata. If the tool refuses to start with them cut, first check that
+      the starting version's manifest is on disk (`config/xml/<starting version>.xml`, from that
+      release's archive); only if it still refuses, reopen these hosts — never the marketplace —
+      and write in `01-data.md` which host, why, and the tool's version;
   - **read the tool's list of modules to uninstall before the hop**: it must be empty, or each
     entry decided; back up the tables and configuration keys of any module on it, and compare
     them after the hop;
