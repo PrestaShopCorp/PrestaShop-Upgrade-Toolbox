@@ -55,7 +55,16 @@ counts, and every decisive finding turned out to be in the part it had not read.
    - **Data touched** — tables and columns, custom ones first;
    - **External dependencies** — third parties, hard-coded IDs, URLs, groups, VAT rates;
    - **Fate on the target** — native (name it) / module + hook / CMS or theme / drop (+301);
-   - **Effort and risk** — S (< 1 day), M (1–3), L (> 3); what breaks if it is forgotten;
+   - **Size and risk** — what breaks if it is forgotten, and a size, relative, not a duration:
+     - **S** — configuration or a native equivalent, no code; a check is enough;
+     - **M** — code to port (an override into a module + hook, a replayable script), with a
+       proof by effect;
+     - **L** — a rewrite, data to carry over, or several decisions from the merchant;
+     - **XL** — depends on a third party (vendor, ERP, logistics, host) or spans several
+       workstreams: the calendar is not the migration's own.
+
+     The size gives the overall view of where the work lies; it is never converted into days for
+     a quote. The time actually spent is what the journal records;
    - **Questions for the merchant**.
 
    Inside a card, **every finding** — a business rule, a condition, a hard-coded ID or URL, a third
@@ -68,7 +77,7 @@ counts, and every decisive finding turned out to be in the part it had not read.
    - **Effect for the customer** — what they see or what changes, with every ID resolved from the
      database (“category <id> = <name>”, “product <id> = inactive”);
    - **Decision to take** — keep as is / rebuild differently (say how on the target) / drop, with
-     its cost S/M/L.
+     its size S/M/L/XL.
 
    A finding stated without its excerpt (“IDs are hard-coded in the cart”) is not a finding: the
    merchant cannot weigh it. Dead files can stay grouped in a table (file | evidence it is dead).
