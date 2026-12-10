@@ -103,8 +103,9 @@ Two kinds, both in `02-modules.md`:
   to its end, with the log as proof — a real order reaching the right status with each payment
   method, the e-mail actually received, the export file actually produced, the dry-run payload of
   an integration. Presence in the module list proves nothing about any of these.
-- **the prices**: the reference carts the audit computed on the source (`prestashop-upgrade-toolbox-audit`,
-  business workstream) are computed again on the staging, product by product and in total. A rule a
+- **the prices**: the reference carts the audit built on the reference copy (`prestashop-upgrade-toolbox-audit`,
+  business workstream) are built again on the staging by a person, in the browser, from the same
+  definitions, and compared product by product and in total. A rule a
   dropped module applied — a discount above an amount, a fee, a restriction — disappears with it
   and raises no error; only a cart whose total changed shows it. Every difference is re-created
   natively or decided.

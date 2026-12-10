@@ -180,6 +180,24 @@ merchant, the agency and the host: the state of every step and gate read from th
 journal, and what each skill wrote for a reader in `page/`. See `prestashop-upgrade-toolbox-core`, "The
 migration dossier".
 
+## What stays with a person
+
+The agent proves what a control can measure. A few checks stay with a person, on purpose, because
+what they compare is too varied for a script to cover, or is what a customer sees rather than what
+the database holds:
+
+- **the reference carts** — built in the browser on the reference copy, then on the staging, from
+  the same definitions; never on production (`prestashop-upgrade-toolbox-audit`, "Baselines").
+  Discounts combine rules per customer group, product, category, quantity and date: a script
+  would cover some of them, and a price is too important for that;
+- **the documents** — invoice, credit slip, delivery slip: numbers, totals and wording, opened
+  side by side;
+- **the e-mails as received** — each type the shop sends, in the mailbox, not only counted;
+- **the staging carry-over** of the cutover, whose inputs are produced during the day
+  (`prestashop-upgrade-toolbox-core`).
+
+Each one is written in the dossier's journal: who checked, when, and what differed.
+
 ## Repository structure
 
 ```
