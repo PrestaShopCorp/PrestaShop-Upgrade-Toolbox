@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import redirect_stdout
 
@@ -155,6 +156,16 @@ class TestCapture(Base):
         code, text = run(["--base", "http://127.0.0.1:9", "--pages", self.pages,
                           "--out", os.path.join(self.tmp, "prod")])
         self.assertIn("STATUS: bad-args", text)
+
+    def test_delay_spaces_the_pages(self):
+        with open(self.pages, "a") as fh:
+            fh.write("/fr/\n/fr/\n")
+        out = os.path.join(self.tmp, "prod")
+        start = time.monotonic()
+        code, text = run(["--base", self.site({"/fr/": PROD_HOME}), "--pages", self.pages,
+                          "--out", out, "--delay", "0.3"])
+        self.assertEqual(code, 0, text)
+        self.assertGreaterEqual(time.monotonic() - start, 0.6)
 
 
 class TestComparedWithStateDiff(Base):
