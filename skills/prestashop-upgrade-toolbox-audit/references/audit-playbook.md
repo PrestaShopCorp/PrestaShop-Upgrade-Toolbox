@@ -616,7 +616,9 @@ reference: it is frozen at a date, its guardrails cut services, its server is no
   compare the two with `state_diff.py compare` (`prestashop-upgrade-toolbox-integrity`): every
   difference is explained in writing — a guardrail of the copy, or a gap of the copy to fix —
   signed and dated. The copy becomes a reference only at `decided` or `identical`. The same
-  capture is taken again on production at the freeze, on the day;
+  capture is taken again on production at the freeze, on the day. When production bans bursts of
+  requests, pace the read with `--delay`, or ask the host to allow the operator's address for the
+  audit and the cutover;
 
 - **URLs**: the SEO inventory (above), plus every URL the templates and e-mails generate;
 - **links per template**: for each page type (home, category, product, CMS, cart, account), the

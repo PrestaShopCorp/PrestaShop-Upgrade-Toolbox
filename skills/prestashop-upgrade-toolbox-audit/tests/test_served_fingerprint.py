@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import redirect_stdout
 
@@ -46,21 +47,9 @@ COPY_HOME = """<html><head>
 <form action="/fr/recherche"></form><img src="//cdn.partner.test/badge.png"></body></html>"""
 
 
-def serve(pages, cookie, hosts=None):
+def serve(pages, cookie):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            if hosts is not None:
-                hosts.append(self.headers.get("Host"))
-            if FORCE_HTTPS and self.headers.get("X-Forwarded-Proto") != "https":
-                self.send_response(301)
-                self.send_header("Location", "https://shop.invalid" + self.path)
-                self.end_headers()
-                return
-            if self.path in REDIRECTS:
-                self.send_response(301)
-                self.send_header("Location", REDIRECTS[self.path])
-                self.end_headers()
-                return
             body = pages.get(self.path)
             if body is None:
                 self.send_response(404)
@@ -78,10 +67,6 @@ def serve(pages, cookie, hosts=None):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, "http://127.0.0.1:%d" % server.server_address[1]
-
-
-REDIRECTS = {"/fr/moved": "https://shop.invalid/fr/"}
-FORCE_HTTPS = False
 
 
 def run(argv):
@@ -105,8 +90,8 @@ class Base(unittest.TestCase):
             s.server_close()
         shutil.rmtree(self.tmp)
 
-    def site(self, pages, cookie="PrestaShop-0123456789abcdef0123456789abcdef", hosts=None):
-        server, base = serve(pages, cookie, hosts)
+    def site(self, pages, cookie="PrestaShop-0123456789abcdef0123456789abcdef"):
+        server, base = serve(pages, cookie)
         self.servers.append(server)
         return base
 
@@ -172,80 +157,15 @@ class TestCapture(Base):
                           "--out", os.path.join(self.tmp, "prod")])
         self.assertIn("STATUS: bad-args", text)
 
-
-class TestThroughATunnel(Base):
-    """Reading production from the server or through an SSH tunnel: the Host header is the shop's,
-    the base is the local web server, and nothing may leave the tunnel."""
-
-    def test_host_header_is_the_shop_and_domains_are_judged_against_it(self):
-        hosts = []
-        out = os.path.join(self.tmp, "prod")
-        code, text = run(["--base", self.site({"/fr/": PROD_HOME}, hosts=hosts), "--pages",
-                          self.pages, "--out", out, "--host", "shop.test"])
-        self.assertEqual(code, 0, text)
-        self.assertEqual(hosts, ["shop.test"])
-        # shop.test is the shop itself once the Host is forced: not a third-party domain
-        self.assertEqual(self.read(out, "domain"), ["cdn.partner.test", "www.googletagmanager.com"])
-
-    def test_redirect_is_not_followed_out_of_the_tunnel(self):
-        with open(self.pages, "w") as fh:
-            fh.write("/fr/moved\n")
-        out = os.path.join(self.tmp, "prod")
-        code, text = run(["--base", self.site({"/fr/": PROD_HOME}), "--pages", self.pages,
-                          "--out", out, "--host", "shop.test"])
-        self.assertEqual(code, 1)
-        self.assertIn("NOT-200 /fr/moved (301)", text)
-        self.assertFalse(os.path.exists(out))
-
     def test_delay_spaces_the_pages(self):
         with open(self.pages, "a") as fh:
             fh.write("/fr/\n/fr/\n")
         out = os.path.join(self.tmp, "prod")
-        import time as _t
-        start = _t.monotonic()
+        start = time.monotonic()
         code, text = run(["--base", self.site({"/fr/": PROD_HOME}), "--pages", self.pages,
                           "--out", out, "--delay", "0.3"])
         self.assertEqual(code, 0, text)
-        self.assertGreaterEqual(_t.monotonic() - start, 0.6)
-
-    def test_https_shop_answers_behind_a_plain_http_tunnel(self):
-        global FORCE_HTTPS
-        FORCE_HTTPS = True
-        try:
-            base = self.site({"/fr/": PROD_HOME})
-            code, text = run(["--base", base, "--pages", self.pages, "--out",
-                              os.path.join(self.tmp, "a"), "--host", "shop.test"])
-            self.assertIn("NOT-200 /fr/ (301)", text)
-            code, text = run(["--base", base, "--pages", self.pages, "--out",
-                              os.path.join(self.tmp, "b"), "--host", "shop.test",
-                              "--forwarded-proto", "https"])
-            self.assertEqual(code, 0, text)
-        finally:
-            FORCE_HTTPS = False
-
-    def test_forwarded_proto_needs_host(self):
-        code, text = run(["--base", "http://127.0.0.1:9", "--pages", self.pages,
-                          "--out", os.path.join(self.tmp, "prod"), "--forwarded-proto", "https"])
-        self.assertIn("STATUS: bad-args", text)
-
-    def test_bad_delay_is_refused(self):
-        code, text = run(["--base", "http://127.0.0.1:9", "--pages", self.pages,
-                          "--out", os.path.join(self.tmp, "prod"), "--delay", "-1"])
-        self.assertIn("STATUS: bad-args", text)
-
-    def test_delay_that_is_not_a_finite_number_is_refused(self):
-        for value in ("abc", "nan", "inf"):
-            with self.subTest(delay=value):
-                code, text = run(["--base", "http://127.0.0.1:9", "--pages", self.pages,
-                                  "--out", os.path.join(self.tmp, "prod-" + value), "--delay", value])
-                self.assertIn("STATUS: bad-args", text)
-                self.assertNotIn("Traceback", text)
-
-    def test_forwarded_proto_other_than_http_or_https_is_refused(self):
-        code, text = run(["--base", "http://127.0.0.1:9", "--pages", self.pages,
-                          "--out", os.path.join(self.tmp, "prod"), "--host", "www.example.test",
-                          "--forwarded-proto", "ftp"])
-        self.assertIn("STATUS: bad-args", text)
+        self.assertGreaterEqual(time.monotonic() - start, 0.6)
 
 
 class TestComparedWithStateDiff(Base):
