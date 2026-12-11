@@ -396,6 +396,13 @@ A "replace later" fate is a valid answer if it has a date and an owner; a fate w
 gap. An inventory line to keep that the logs never show fails too (`unseen-inventory`): the log
 window is too short, or the caller already stopped — both must be known before the date is set.
 
+An endpoint answered only with redirects is listed as `redirect …`, apart from `http …`. On a shop
+that redirects unknown paths to the home page instead of answering 404, those are scanner probes:
+one line `redirect *` (drop, with the reason) covers them, and never covers an endpoint that
+answered 2xx. But a redirect a third party follows — an old feed URL sent to the new one — is a
+surface the target must keep: a `redirect` endpoint with regular days and no scanner user agent
+gets its own line.
+
 **File exchanges (EDI).** Carriers, suppliers, logistics and accounting partners often exchange
 files rather than call an API. Look for module directories named like `in/`, `out/`, `import/`,
 `export/`, and for transfer settings:
