@@ -50,7 +50,7 @@ Usage:
            200, so a capture that exists is a complete one — the comparison that reads it needs no
            other proof
   --delay  seconds to wait between two pages (default 0), for a production that bans bursts of
-           requests: one page per second is gentle enough for most rate limits
+           requests: set it from that production's own limit
 
 STATUS values:
   bad-args     — missing argument, unreadable page list, no page in it, --out already exists
