@@ -13,6 +13,10 @@ Every control in this ecosystem ships with its proven failure case
   release looks perfectly plausible; the script must refuse rather than measure.
 * `test_override_statuses` — NEW / EXTEND / REPLACE / IDENTICAL on a crafted override, plus the
   three flags a file listing never shows (silent core replacement, module block, orphan block).
+* `OverrideSharedStatements` — EXTEND or REPLACE decided on the statements shared with the core
+  method, not on length, in both directions: a long wrapper is not a copy, and a short partial copy
+  that calls parent:: in one branch is not a wrapper. And an override that adds only a constant is
+  flagged, not invisible.
 
 override-map needs a PHP CLI with the tokenizer: set PHP=/path/to/php if `php` is not on PATH.
 Without one, the override test FAILS (it does not skip): a skipped control is a control that cannot
@@ -178,6 +182,264 @@ class OverrideMap(unittest.TestCase):
             self.assertEqual((rc, st), (1, "no-php"))
         finally:
             shutil.rmtree(tmp)
+
+
+# A core method long enough for both rules to be told apart: under the length rule, any override
+# method shorter than 60 % of it that calls parent:: was EXTEND.
+CORE_TOTAL = """
+<?php
+class BasketCore
+{
+    public function total($withTax = true)
+    {
+        $sum = 0;
+        $count = 0;
+        foreach ($this->lines as $line) {
+            $price = $line['price'] * $line['qty'];
+            if ($withTax) {
+                $price = $price * (1 + $line['rate']);
+            }
+            if ($line['discount']) {
+                $price = $price - $line['discount'];
+            }
+            $sum += $price;
+            $count++;
+        }
+        if ($count === 0) {
+            return 0;
+        }
+        if ($this->free) {
+            $sum = 0;
+        }
+        $sum = round($sum, 2);
+        Hook::exec('actionTotal', ['sum' => &$sum]);
+        $this->cache['total'] = $sum;
+        return $sum;
+    }
+}
+"""
+
+
+class OverrideSharedStatements(unittest.TestCase):
+    """EXTEND / REPLACE on the statements shared with the core method. Every test below failed on
+    the length rule (EXTEND = calls parent:: and shorter than 60 % of the core method), except
+    `test_full_copy_with_parent_stays_replace` and `test_guard_repeating_the_core_arguments_is_replace`,
+    which pin what the new rule must not change."""
+
+    def map(self, core_rel, core, ovr_rel, ovr, core_in_shop=False):
+        self.assertTrue(PHP, "no PHP CLI found: set PHP=/path/to/php (this test does not skip)")
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        v, s = os.path.join(tmp, "v"), os.path.join(tmp, "s")
+        os.makedirs(v)
+        write(s if core_in_shop else v, core_rel, core)
+        write(s, ovr_rel, ovr)
+        m, f = os.path.join(tmp, "m.tsv"), os.path.join(tmp, "f.tsv")
+        rc, st, kv = run("override-map.py", "--vanilla", v, "--shop", s, "--php", PHP,
+                         "--methods-out", m, "--files-out", f)
+        self.assertEqual((rc, st), (0, "mapped"))
+        with open(m, encoding="utf-8") as fh:
+            methods = {l.split("\t")[3]: l.split("\t")[4] for l in fh.read().splitlines()[1:]}
+        with open(f, encoding="utf-8") as fh:
+            head, row = [l.split("\t") for l in fh.read().splitlines()[:2]]
+        return methods, dict(zip(head, row)), "\n".join(kv.get("FLAG", []))
+
+    def basket(self, body):
+        return self.map("classes/Basket.php", CORE_TOTAL, "override/classes/Basket.php",
+                        "<?php\nclass Basket extends BasketCore\n{\n"
+                        "    public function total($withTax = true)\n" + body + "}\n")
+
+    def test_override_with_only_a_constant_is_flagged(self):
+        _, row, flags = self.map(
+            "classes/pdf/PDF.php", "<?php\nclass PDFCore { public function render() { return 1; } }\n",
+            "override/classes/pdf/PDF.php", "<?php\nclass PDF extends PDFCore { const TEMPLATE_X = 'X'; }\n")
+        self.assertIn("NO_METHOD\toverride/classes/pdf/PDF.php\tconstants: TEMPLATE_X", flags)
+        self.assertEqual((row["methods"], row["constants"]), ("0", "1"))
+
+    def test_long_wrapper_sharing_almost_nothing_is_extend(self):
+        # Calls the parent, then enriches its rows at length; shares only `return $rows;` with the
+        # core method. Also the shape of a real wrapper that adds a column to invoice rows.
+        core = """
+        <?php
+        class InvoiceCore {
+            public function getRows($a = false) {
+                $rows = Db::getInstance()->executeS('SELECT 1');
+                foreach ($rows as &$r) { $r['x'] = 1; }
+                return $rows;
+            }
+        }
+        """
+        extra = "".join("        $extra%d = Db::getInstance()->getValue('SELECT %d');\n"
+                        "        $rows[0]['k%d'] = $extra%d;\n" % (i, i, i, i) for i in range(1, 7))
+        ovr = ("<?php\nclass Invoice extends InvoiceCore {\n    public function getRows($a = false) {\n"
+               "        $rows = parent::getRows($a);\n" + extra + "        return $rows;\n    }\n}\n")
+        methods, _, _ = self.map("classes/Invoice.php", core, "override/classes/Invoice.php", ovr)
+        self.assertEqual(methods, {"getRows": "EXTEND"})
+
+    def test_full_copy_with_parent_stays_replace(self):
+        copy = CORE_TOTAL.split("public function total($withTax = true)\n", 1)[1].rsplit("}", 1)[0]
+        copy = copy.replace("$line['rate']", "$line['rate'] * 2").replace(
+            "Hook::exec('actionTotal', ['sum' => &$sum]);", "parent::notify($sum);")
+        methods, _, _ = self.basket(copy)
+        self.assertEqual(methods, {"total": "REPLACE"})
+
+    def test_trimmed_copy_with_parent_is_replace(self):
+        methods, _, _ = self.basket("""
+    {
+        $sum = 0;
+        $count = 0;
+        foreach ($this->lines as $line) {
+            $price = $line['price'] * $line['qty'];
+            $sum += $price;
+            $count++;
+        }
+        $sum = round($sum, 2) + parent::shippingTotal();
+        $this->cache['total'] = $sum;
+        return $sum;
+    }
+""")
+        self.assertEqual(methods, {"total": "REPLACE"})
+
+    def test_partial_copy_with_parent_in_one_branch_is_not_extend(self):
+        methods, _, _ = self.basket("""
+    {
+        if (!$withTax) {
+            return parent::total($withTax);
+        }
+        $sum = 0;
+        $count = 0;
+        foreach ($this->lines as $line) {
+            $price = $line['price'] * $line['qty'];
+            $sum += $price * 1.2;
+            $count++;
+        }
+        $sum = round($sum, 2);
+        return $sum;
+    }
+""")
+        self.assertEqual(methods, {"total": "REPLACE"})
+
+    def test_constructor_that_adds_a_field_then_calls_parent_is_extend(self):
+        # Real shape: the core constructor sets a default then calls its own parent; the override
+        # declares one more field, then calls the core. `parent::__construct($id);` reads the same
+        # on both sides and means two different methods: it is not a shared statement.
+        core = """
+        <?php
+        class MemberCore extends ObjectModel {
+            public function __construct($id = null) {
+                $this->id_group = (int) Settings::get('DEFAULT_GROUP');
+                parent::__construct($id);
+            }
+        }
+        """
+        ovr = """
+        <?php
+        class Member extends MemberCore {
+            public function __construct($id = null) {
+                static::$definition['fields']['note'] = ['type' => self::TYPE_STRING, 'size' => 250];
+                parent::__construct($id);
+            }
+        }
+        """
+        methods, _, _ = self.map("classes/Member.php", core, "override/classes/Member.php", ovr)
+        self.assertEqual(methods, {"__construct": "EXTEND"})
+
+    def test_form_wrapper_that_reworks_the_parent_result_is_extend(self):
+        # Real shape: takes the form built by the core, removes two fields outside one flow, inserts
+        # one after a given field, moves a group of fields.
+        core = """
+        <?php
+        class SignupFormCore {
+            public function getFormat() {
+                $format = [];
+                $format['id'] = $this->field('id');
+                $format['firstname'] = $this->field('firstname');
+                $format['lastname'] = $this->field('lastname');
+                $format['email'] = $this->field('email');
+                if ($this->b2b) {
+                    $format['company'] = $this->field('company');
+                    $format['vat'] = $this->field('vat');
+                }
+                return $this->addConstraints($format);
+            }
+        }
+        """
+        ovr = """
+        <?php
+        class SignupForm extends SignupFormCore {
+            public function getFormat() {
+                $format = parent::getFormat();
+                if (!Tools::getValue('pro')) {
+                    unset($format['company'], $format['vat']);
+                }
+                $note = (new FormField())->setName('note');
+                $position = array_search('email', array_keys($format));
+                if ($position === false) {
+                    $format['note'] = $note;
+                } else {
+                    $format = array_slice($format, 0, $position, true) + ['note' => $note]
+                        + array_slice($format, $position, null, true);
+                }
+                $moved = [];
+                foreach (array_keys($format) as $key) {
+                    if (strpos($key, 'extra_') === 0) {
+                        $moved[$key] = $format[$key];
+                        unset($format[$key]);
+                    }
+                }
+                return $format + $moved;
+            }
+        }
+        """
+        methods, _, _ = self.map("classes/form/SignupForm.php", core,
+                                 "override/classes/form/SignupForm.php", ovr)
+        self.assertEqual(methods, {"getFormat": "EXTEND"})
+
+    def test_guard_repeating_the_core_arguments_is_replace(self):
+        # Real shape, and the limit of the rule: a guard that blocks a case, then calls the parent,
+        # but first reads the hook's arguments and loads the model exactly as the core method does.
+        # It shares more than 30 % of the core's statements, which a partial copy does too: it stays
+        # REPLACE, read by hand. A wrapper read as REPLACE costs a reading; a copy read as EXTEND
+        # would drift silently.
+        core = """
+        <?php
+        class Carrierx extends Module {
+            public function hookActionValidateStep($params) {
+                $cart = $params['cart'];
+                $cookie = $params['cookie'];
+                $model = CarrierxCart::load((int) $cart->id);
+                if ($model !== null) {
+                    $res = $model->check();
+                    $params['completed'] = !isset($res['error']);
+                    if (isset($res['error'])) {
+                        $cookie->carrierxError = $res['error'];
+                    }
+                }
+                return true;
+            }
+        }
+        """
+        ovr = """
+        <?php
+        class CarrierxOverride extends Carrierx {
+            public function hookActionValidateStep($params) {
+                $cart = $params['cart'];
+                $cookie = $params['cookie'];
+                if (CarrierxCarrier::isOurs((int) $cart->id_carrier)) {
+                    $model = CarrierxCart::load((int) $cart->id);
+                    if ($model !== null && $model->weight() > self::MAX_KG) {
+                        $params['completed'] = false;
+                        $cookie->carrierxError = 'too heavy';
+                        return true;
+                    }
+                }
+                return parent::hookActionValidateStep($params);
+            }
+        }
+        """
+        methods, _, _ = self.map("modules/carrierx/carrierx.php", core,
+                                 "override/modules/carrierx/carrierx.php", ovr, core_in_shop=True)
+        self.assertEqual(methods, {"hookActionValidateStep": "REPLACE"})
 
 
 class CoverageCheck(unittest.TestCase):

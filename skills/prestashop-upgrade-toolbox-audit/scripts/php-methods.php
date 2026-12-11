@@ -2,13 +2,34 @@
 // Helper for override-map.py — prints, as JSON, the class declared in a PHP file, what it extends,
 // and every named method with its line span, whether it calls parent::, and its body normalised
 // (comments and whitespace removed) so two copies of a method compare by content, not by layout.
+// Also the constants and properties the class declares: an override that adds no method can still
+// add a constant or a property that a module reads by name.
 // Uses PHP's own tokenizer: a regex brace counter is fooled by braces inside strings and comments.
 // Usage: php php-methods.php <file.php>
 if ($argc < 2 || !is_file($argv[1])) { fwrite(STDERR, "usage: php php-methods.php <file>\n"); exit(1); }
 $t = token_get_all(file_get_contents($argv[1])); $n = count($t);
-$res = ['class' => null, 'extends' => null, 'methods' => new stdClass()];
+$res = ['class' => null, 'extends' => null, 'methods' => new stdClass(), 'constants' => [], 'properties' => []];
+$level = 0; $paren = 0;  // outside method bodies, which are skipped whole below
 for ($i = 0; $i < $n; $i++) {
     $tok = $t[$i];
+    $txt = is_array($tok) ? $tok[1] : $tok;
+    if ($txt === '{' || (is_array($tok) && $tok[0] === T_DOLLAR_OPEN_CURLY_BRACES)) $level++;
+    if ($txt === '}') $level--;
+    if ($txt === '(') $paren++;
+    if ($txt === ')') $paren--;
+    if ($level === 1 && is_array($tok) && $tok[0] === T_CONST) {      // const A = 1, B = 2;
+        for ($j = $i + 1; $j < $n && $t[$j] !== ';'; $j++) {
+            if (!is_array($t[$j]) || $t[$j][0] !== T_STRING) continue;
+            $k = $j + 1; while ($k < $n && is_array($t[$k]) && $t[$k][0] === T_WHITESPACE) $k++;
+            if ($t[$k] === '=') $res['constants'][] = $t[$j][1];
+        }
+        $i = $j; continue;
+    }
+    if ($level === 1 && $paren === 0 && is_array($tok) && $tok[0] === T_VARIABLE) {  // a property
+        $res['properties'][] = substr($tok[1], 1);
+        for ($j = $i + 1; $j < $n && $t[$j] !== ';'; $j++);              // skip its default value
+        $i = $j; continue;
+    }
     if (is_array($tok) && $tok[0] === T_CLASS && !$res['class']) {
         for ($j = $i + 1; $j < $n; $j++) { if (is_array($t[$j]) && $t[$j][0] === T_STRING) { $res['class'] = $t[$j][1]; break; } }
         for ($k = $j + 1; $k < $n && $t[$k] !== '{'; $k++) {

@@ -55,15 +55,19 @@ python3 scripts/override-map.py --vanilla "$V" --shop "$L" --php <php-cli> \
 
 🔴 **Line counts say nothing about an override.** A huge utility override can be ninety new
 helpers and no core change; a medium one can be order creation rewritten. The map classifies every
-method: **NEW**, **EXTEND** (calls `parent::`), **REPLACE** (the core method copied, then edited —
-an in-place upgrade drops it, a fresh install must rebuild it) or **IDENTICAL** (a copy that changes
-nothing: dead weight). It also flags what a listing never shows:
+method: **NEW**, **EXTEND** (calls `parent::` and repeats little of the core method), **REPLACE**
+(the core method copied, wholly or in part, then edited — an in-place upgrade drops it, a fresh
+install must rebuild it) or **IDENTICAL** (a copy that changes nothing: dead weight). EXTEND and
+REPLACE are told apart by the statements shared with the core method, not by length (the script's
+help gives the threshold and why). It also flags what a listing never shows:
 
 - **`SILENT_CORE_REPLACEMENT`** — an override file declaring the core class itself (`XxxCore`):
   the class index loads it instead of the core file, so a modified core file can be dead code;
 - **`MODULE_BLOCK` / `ORPHAN_MODULE_BLOCK`** — code a module wrote at install time (`* module:`
   annotation): it belongs to that module, and an orphan belongs to one that is gone;
-- **`NO_VANILLA_COUNTERPART`** — an override extending a core class under another file name.
+- **`NO_VANILLA_COUNTERPART`** — an override extending a core class under another file name;
+- **`NO_METHOD`** — an override that adds or changes only constants or properties (listed): a module
+  may read them by name, so the file needs a card even though no method changed.
 
 Then, per file, a card (SKILL.md, step 3). **Read the REPLACE diffs yourself** for the classes
 that carry money, stock and legal weight — order creation (`PaymentModule::validateOrder`), order,
@@ -113,7 +117,7 @@ Read the overrides for **hard-coded production URLs** too (`grep -rn 'https\?://
 redirect to the production domain is both a containment leak on the working copy and a behaviour
 the target must not inherit by accident.
 
-**Done when** — `override-map.py` has run and its flags (silent core replacement, module blocks, orphans, no vanilla counterpart) are explained; every **REPLACE** method of the money / stock / legal classes listed above was read by you; every override file has a card with usage evidence and fate; module-installed code is separated from the shop's own.
+**Done when** — `override-map.py` has run and its flags (silent core replacement, module blocks, orphans, no vanilla counterpart, no method) are explained; every **REPLACE** method of the money / stock / legal classes listed above was read by you; every override file has a card with usage evidence and fate; module-installed code is separated from the shop's own.
 
 ## C. Modules — automatic triage, then focus
 
