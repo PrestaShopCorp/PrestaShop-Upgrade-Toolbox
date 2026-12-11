@@ -58,16 +58,17 @@ helpers and no core change; a medium one can be order creation rewritten. The ma
 method: **NEW**, **EXTEND** (calls `parent::` and repeats little of the core method), **REPLACE**
 (the core method copied, wholly or in part, then edited — an in-place upgrade drops it, a fresh
 install must rebuild it) or **IDENTICAL** (a copy that changes nothing: dead weight). EXTEND and
-REPLACE are told apart by the statements shared with the core method, not by length (the script's
-help gives the threshold and why). It also flags what a listing never shows:
+REPLACE are told apart by the statements shared with the core method and by where `parent::` is
+called, not by length (the script's help gives the rule, the threshold, why, and its limit). It also flags what a listing never shows:
 
 - **`SILENT_CORE_REPLACEMENT`** — an override file declaring the core class itself (`XxxCore`):
   the class index loads it instead of the core file, so a modified core file can be dead code;
 - **`MODULE_BLOCK` / `ORPHAN_MODULE_BLOCK`** — code a module wrote at install time (`* module:`
   annotation): it belongs to that module, and an orphan belongs to one that is gone;
 - **`NO_VANILLA_COUNTERPART`** — an override extending a core class under another file name;
-- **`NO_METHOD`** — an override that adds or changes only constants or properties (listed): a module
-  may read them by name, so the file needs a card even though no method changed.
+- **`NO_METHOD`** — an override that declares no method: it adds or changes only constants or
+  properties (listed), which a module may read by name, so the file needs a card even though no
+  method changed; or it declares nothing at all (`none; none`), dead weight to remove.
 
 Then, per file, a card (SKILL.md, step 3). **Read the REPLACE diffs yourself** for the classes
 that carry money, stock and legal weight — order creation (`PaymentModule::validateOrder`), order,

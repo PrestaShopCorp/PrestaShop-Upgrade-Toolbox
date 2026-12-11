@@ -17,8 +17,8 @@ Four things a file listing never shows, all found on real shops and all flagged 
   module, disappear with it, and must not be counted as the shop's own customisation;
 - ORPHANS: blocks from a module whose directory no longer exists;
 - an override with NO METHOD: it adds or changes only constants or properties, which a module may
-  read by name (`PDF::TEMPLATE_X`). Drop the file on the target and that module breaks, though the
-  map counts no change in it.
+  read by name (`PDF::TEMPLATE_X`), or nothing at all. Drop the file on the target and that module
+  breaks, though the map counts no change in it; an empty one is dead weight to remove.
 
 Usage:
   override-map.py --vanilla <dir> --shop <dir> [--php <php binary>]
@@ -29,14 +29,20 @@ REPLACE (core method copied and changed, wholly or in part) | IDENTICAL (copied 
 weight).
 EXTEND or REPLACE is decided on the statements the override's method shares with the core method,
 not on its length: a wrapper can be long (it calls the parent, then reworks the result at length)
-and a partial copy can be short (part of the core body, with parent:: in one branch only). A method
-that calls parent:: is EXTEND only when fewer than 30 % of the core method's statements are found in
-it, in order (core_shared_pct in --methods-out); lone braces and the statements that call parent::
-are not counted. Why 30 %: a wrapper repeats at most the core's reading of its arguments and its
-return, a copy repeats its logic; and the two errors do not cost the same. A wrapper read as REPLACE
-costs a reading; a partial copy read as EXTEND drifts silently when the core changes. So the
-threshold is low, and a wrapper that repeats a third of a short core method stays REPLACE. A method
-without parent:: that differs from the core is always REPLACE.
+and a partial copy can be short. A method that calls parent:: is EXTEND only when
+  * fewer than 30 % of the core method's statements are found in it, in order (core_shared_pct in
+    --methods-out; lone braces and the statements that call parent:: are not counted), and
+  * parent:: is called outside any branch (if, else, a loop, switch, catch) — or, if it is called
+    only inside a branch, when no statement of the core is found in it at all: the other paths then
+    run the override's own code, while a partial copy there would drift with the core.
+Why 30 %: the wrappers met in practice repeat at most the core's reading of its arguments and its
+return; and the two errors do not cost the same. A wrapper read as REPLACE costs a reading; a
+partial copy read as EXTEND drifts silently when the core changes. So the threshold is low, and a
+wrapper that repeats a third of a short core method stays REPLACE.
+Limit: a method that always calls parent:: and also copies less than 30 % of the core reads EXTEND,
+and a branch made inside one statement (a ternary, `&&`) is not seen as a branch. Read the
+core_shared_pct column: any value above 0 on an EXTEND row is a copied statement.
+A method without parent:: that differs from the core is always REPLACE.
 Change size = statements added + removed vs the vanilla method, after removing comments and
 whitespace. A module override is compared with the module's main file in the SHOP tree.
 
@@ -154,7 +160,7 @@ def main():
                 shared = core_shared(c, b)
                 if add + rem == 0:
                     s = "IDENTICAL"
-                elif mm["parent"] and shared < SHARED_MAX:
+                elif mm["parent"] and shared < SHARED_MAX and (mm.get("parent_always") or shared == 0):
                     s = "EXTEND"
                 else:
                     s = "REPLACE"

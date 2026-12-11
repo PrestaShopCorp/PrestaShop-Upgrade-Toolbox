@@ -46,21 +46,33 @@ for ($i = 0; $i < $n; $i++) {
     $name = $t[$j][1]; $start = $t[$j][2];
     $k = $j; while ($k < $n && $t[$k] !== '{' && $t[$k] !== ';') $k++;
     if ($t[$k] === ';') continue;                                      // abstract / interface
-    $depth = 0; $body = ''; $parent = false; $end = $start;
+    // parent_always: a parent:: call in a statement of the body's top level that is not a branch
+    // (if, else, a loop, switch, catch). A parent:: met only inside a branch leaves the other paths
+    // to the override's own code. Not seen: a ternary or a short-circuit inside one statement.
+    $depth = 0; $body = ''; $parent = false; $always = false; $end = $start;
+    $pdepth = 0; $atStart = false; $branch = false;
+    $branchTokens = [T_IF, T_ELSE, T_ELSEIF, T_FOREACH, T_FOR, T_WHILE, T_DO, T_SWITCH, T_CATCH];
     for ($m = $k; $m < $n; $m++) {
         $x = $t[$m]; $s = is_array($x) ? $x[1] : $x;
         if (is_array($x)) {
             $end = $x[2] + substr_count($x[1], "\n");
             if (in_array($x[0], [T_COMMENT, T_DOC_COMMENT, T_WHITESPACE], true)) continue;
+        }
+        if ($depth === 1 && $atStart) { $branch = is_array($x) && in_array($x[0], $branchTokens, true); $atStart = false; }
+        if (is_array($x)) {
             // "{$x}" in a string is T_CURLY_OPEN whose text is "{" (counted below); "${x}" is not.
             if ($x[0] === T_DOLLAR_OPEN_CURLY_BRACES) $depth++;
-            if ($x[0] === T_STRING && strtolower($x[1]) === 'parent') $parent = true;
+            if ($x[0] === T_STRING && strtolower($x[1]) === 'parent') { $parent = true; if (!$branch) $always = true; }
         }
-        if ($s === '{') $depth++;
-        if ($s === '}') $depth--;
+        if ($s === '(') $pdepth++;
+        if ($s === ')') $pdepth--;
+        if ($s === '{') { $depth++; if ($depth === 1) $atStart = true; }
+        if ($s === '}') { $depth--; if ($depth === 1) $atStart = true; }
+        if ($s === ';' && $depth === 1 && $pdepth === 0) $atStart = true;
         $body .= $s;
         if ($depth === 0) { $i = $m; break; }
     }
-    $res['methods']->$name = ['start' => $start, 'end' => $end, 'parent' => $parent, 'norm' => $body];
+    $res['methods']->$name = ['start' => $start, 'end' => $end, 'parent' => $parent,
+                              'parent_always' => $always, 'norm' => $body];
 }
 echo json_encode($res);

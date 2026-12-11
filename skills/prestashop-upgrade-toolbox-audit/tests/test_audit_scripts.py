@@ -15,8 +15,8 @@ Every control in this ecosystem ships with its proven failure case
   three flags a file listing never shows (silent core replacement, module block, orphan block).
 * `OverrideSharedStatements` — EXTEND or REPLACE decided on the statements shared with the core
   method, not on length, in both directions: a long wrapper is not a copy, and a short partial copy
-  that calls parent:: in one branch is not a wrapper. And an override that adds only a constant is
-  flagged, not invisible.
+  that calls parent:: in one branch is not a wrapper, even when it shares little with the core. And
+  an override that adds only a constant is flagged, not invisible.
 
 override-map needs a PHP CLI with the tokenizer: set PHP=/path/to/php if `php` is not on PATH.
 Without one, the override test FAILS (it does not skip): a skipped control is a control that cannot
@@ -223,8 +223,9 @@ class BasketCore
 class OverrideSharedStatements(unittest.TestCase):
     """EXTEND / REPLACE on the statements shared with the core method. Every test below failed on
     the length rule (EXTEND = calls parent:: and shorter than 60 % of the core method), except
-    `test_full_copy_with_parent_stays_replace` and `test_guard_repeating_the_core_arguments_is_replace`,
-    which pin what the new rule must not change."""
+    `test_full_copy_with_parent_stays_replace`, `test_guard_repeating_the_core_arguments_is_replace`
+    and `test_parent_in_one_branch_sharing_nothing_stays_extend`, which pin what the new rule must
+    not change."""
 
     def map(self, core_rel, core, ovr_rel, ovr, core_in_shop=False):
         self.assertTrue(PHP, "no PHP CLI found: set PHP=/path/to/php (this test does not skip)")
@@ -255,6 +256,12 @@ class OverrideSharedStatements(unittest.TestCase):
             "override/classes/pdf/PDF.php", "<?php\nclass PDF extends PDFCore { const TEMPLATE_X = 'X'; }\n")
         self.assertIn("NO_METHOD\toverride/classes/pdf/PDF.php\tconstants: TEMPLATE_X", flags)
         self.assertEqual((row["methods"], row["constants"]), ("0", "1"))
+
+    def test_empty_override_is_flagged_too(self):
+        _, _, flags = self.map(
+            "classes/pdf/PDF.php", "<?php\nclass PDFCore { public function render() { return 1; } }\n",
+            "override/classes/pdf/PDF.php", "<?php\nclass PDF extends PDFCore { }\n")
+        self.assertIn("NO_METHOD\toverride/classes/pdf/PDF.php\tconstants: none; properties: none", flags)
 
     def test_long_wrapper_sharing_almost_nothing_is_extend(self):
         # Calls the parent, then enriches its rows at length; shares only `return $rows;` with the
@@ -318,6 +325,49 @@ class OverrideSharedStatements(unittest.TestCase):
     }
 """)
         self.assertEqual(methods, {"total": "REPLACE"})
+
+    def test_short_partial_copy_with_parent_in_one_branch_is_replace(self):
+        # 🔴 Shares only 17 % of the core's statements, under the threshold: the share alone said
+        # EXTEND. parent:: is called in one branch only, so the other paths run a partial copy.
+        methods, _, _ = self.basket("""
+    {
+        if (!$withTax) {
+            return parent::total($withTax);
+        }
+        $sum = 0;
+        foreach ($this->lines as $line) {
+            $price = $line['price'] * $line['qty'];
+            $sum += $price * 1.2;
+        }
+        return round($sum, 2);
+    }
+""")
+        self.assertEqual(methods, {"total": "REPLACE"})
+
+    def test_parent_in_a_braceless_branch_is_a_branch(self):
+        methods, _, _ = self.basket("""
+    {
+        if (!$withTax) return parent::total($withTax);
+        $sum = 0;
+        foreach ($this->lines as $line) {
+            $sum += $line['price'] * $line['qty'] * 1.2;
+        }
+        return $sum;
+    }
+""")
+        self.assertEqual(methods, {"total": "REPLACE"})
+
+    def test_parent_in_one_branch_sharing_nothing_stays_extend(self):
+        # The other branch is the override's own code, not a copy of the core: nothing to drift.
+        methods, _, _ = self.basket("""
+    {
+        if (!$this->custom) {
+            return parent::total($withTax);
+        }
+        return $this->customTotal($withTax);
+    }
+""")
+        self.assertEqual(methods, {"total": "EXTEND"})
 
     def test_constructor_that_adds_a_field_then_calls_parent_is_extend(self):
         # Real shape: the core constructor sets a default then calls its own parent; the override
