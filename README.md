@@ -19,8 +19,9 @@ The agent will ask for these during setup. Gather them beforehand to avoid delay
   what production serves with the reference copy.
 - **A database dump** — `mysqldump` or equivalent, of the shop's database.
 - **Production access logs** — a file or a directory of rotated logs covering at least one to two
-  weeks (combined or common format, `.gz` accepted). These are the only reliable list of what
-  third parties actually call (feeds, direct scripts, module endpoints). Ask your host for them.
+  weeks (combined, common or vhost_combined format, `.gz` accepted). These are the only reliable
+  list of what third parties actually call (feeds, direct scripts, module endpoints). Ask your
+  host for them.
 - **The shop's crontab** — the list of scheduled jobs, from the hosting panel or the server. Ask
   your host for it.
 - **Target hosting ready** — a server with the PHP and MySQL/MariaDB versions PrestaShop 9
