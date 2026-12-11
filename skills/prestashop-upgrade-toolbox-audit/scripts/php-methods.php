@@ -2,13 +2,34 @@
 // Helper for override-map.py — prints, as JSON, the class declared in a PHP file, what it extends,
 // and every named method with its line span, whether it calls parent::, and its body normalised
 // (comments and whitespace removed) so two copies of a method compare by content, not by layout.
+// Also the constants and properties the class declares: an override that adds no method can still
+// add a constant or a property that a module reads by name.
 // Uses PHP's own tokenizer: a regex brace counter is fooled by braces inside strings and comments.
 // Usage: php php-methods.php <file.php>
 if ($argc < 2 || !is_file($argv[1])) { fwrite(STDERR, "usage: php php-methods.php <file>\n"); exit(1); }
 $t = token_get_all(file_get_contents($argv[1])); $n = count($t);
-$res = ['class' => null, 'extends' => null, 'methods' => new stdClass()];
+$res = ['class' => null, 'extends' => null, 'methods' => new stdClass(), 'constants' => [], 'properties' => []];
+$level = 0; $paren = 0;  // outside method bodies, which are skipped whole below
 for ($i = 0; $i < $n; $i++) {
     $tok = $t[$i];
+    $txt = is_array($tok) ? $tok[1] : $tok;
+    if ($txt === '{' || (is_array($tok) && $tok[0] === T_DOLLAR_OPEN_CURLY_BRACES)) $level++;
+    if ($txt === '}') $level--;
+    if ($txt === '(') $paren++;
+    if ($txt === ')') $paren--;
+    if ($level === 1 && is_array($tok) && $tok[0] === T_CONST) {      // const A = 1, B = 2;
+        for ($j = $i + 1; $j < $n && $t[$j] !== ';'; $j++) {
+            if (!is_array($t[$j]) || $t[$j][0] !== T_STRING) continue;
+            $k = $j + 1; while ($k < $n && is_array($t[$k]) && $t[$k][0] === T_WHITESPACE) $k++;
+            if ($t[$k] === '=') $res['constants'][] = $t[$j][1];
+        }
+        $i = $j; continue;
+    }
+    if ($level === 1 && $paren === 0 && is_array($tok) && $tok[0] === T_VARIABLE) {  // a property
+        $res['properties'][] = substr($tok[1], 1);
+        for ($j = $i + 1; $j < $n && $t[$j] !== ';'; $j++);              // skip its default value
+        $i = $j; continue;
+    }
     if (is_array($tok) && $tok[0] === T_CLASS && !$res['class']) {
         for ($j = $i + 1; $j < $n; $j++) { if (is_array($t[$j]) && $t[$j][0] === T_STRING) { $res['class'] = $t[$j][1]; break; } }
         for ($k = $j + 1; $k < $n && $t[$k] !== '{'; $k++) {
@@ -25,21 +46,33 @@ for ($i = 0; $i < $n; $i++) {
     $name = $t[$j][1]; $start = $t[$j][2];
     $k = $j; while ($k < $n && $t[$k] !== '{' && $t[$k] !== ';') $k++;
     if ($t[$k] === ';') continue;                                      // abstract / interface
-    $depth = 0; $body = ''; $parent = false; $end = $start;
+    // parent_always: a parent:: call in a statement of the body's top level that is not a branch
+    // (if, else, a loop, switch, catch). A parent:: met only inside a branch leaves the other paths
+    // to the override's own code. Not seen: a ternary or a short-circuit inside one statement.
+    $depth = 0; $body = ''; $parent = false; $always = false; $end = $start;
+    $pdepth = 0; $atStart = false; $branch = false;
+    $branchTokens = [T_IF, T_ELSE, T_ELSEIF, T_FOREACH, T_FOR, T_WHILE, T_DO, T_SWITCH, T_CATCH];
     for ($m = $k; $m < $n; $m++) {
         $x = $t[$m]; $s = is_array($x) ? $x[1] : $x;
         if (is_array($x)) {
             $end = $x[2] + substr_count($x[1], "\n");
             if (in_array($x[0], [T_COMMENT, T_DOC_COMMENT, T_WHITESPACE], true)) continue;
+        }
+        if ($depth === 1 && $atStart) { $branch = is_array($x) && in_array($x[0], $branchTokens, true); $atStart = false; }
+        if (is_array($x)) {
             // "{$x}" in a string is T_CURLY_OPEN whose text is "{" (counted below); "${x}" is not.
             if ($x[0] === T_DOLLAR_OPEN_CURLY_BRACES) $depth++;
-            if ($x[0] === T_STRING && strtolower($x[1]) === 'parent') $parent = true;
+            if ($x[0] === T_STRING && strtolower($x[1]) === 'parent') { $parent = true; if (!$branch) $always = true; }
         }
-        if ($s === '{') $depth++;
-        if ($s === '}') $depth--;
+        if ($s === '(') $pdepth++;
+        if ($s === ')') $pdepth--;
+        if ($s === '{') { $depth++; if ($depth === 1) $atStart = true; }
+        if ($s === '}') { $depth--; if ($depth === 1) $atStart = true; }
+        if ($s === ';' && $depth === 1 && $pdepth === 0) $atStart = true;
         $body .= $s;
         if ($depth === 0) { $i = $m; break; }
     }
-    $res['methods']->$name = ['start' => $start, 'end' => $end, 'parent' => $parent, 'norm' => $body];
+    $res['methods']->$name = ['start' => $start, 'end' => $end, 'parent' => $parent,
+                              'parent_always' => $always, 'norm' => $body];
 }
 echo json_encode($res);
