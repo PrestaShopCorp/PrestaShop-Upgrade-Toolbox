@@ -190,7 +190,7 @@ served to visitors and lives only on disk:
 |---|---|---|
 | `img/p/` | **every product photograph** — originals as `<split id>/<id>.jpg`, derivatives as `<id>-<type>.jpg` | a catalogue of broken images; `<prefix>_image` rows all point at nothing |
 | `img/c/`, `img/m/`, `img/su/`, `img/st/` | category, brand, supplier, store images | the same, on the listing pages |
-| `download/` | the files of **digital products** already sold | customers cannot re-download what they paid for |
+| `download/` | the files of **digital products** already sold and **product attachments** (`<prefix>_attachment.file`) | customers cannot re-download what they paid for; product-page documents (data sheets, manuals) break |
 | `upload/` | files customers attached to customised products | orders lose their attachments |
 | `mails/` | mail templates the shop **overrode** | the target sends the vanilla wording, silently |
 | the **root of `img/`** | the shop's logo, the invoice and e-mail logos, the favicon, banners | a logo in 404 on every page — copying only the sub-directories misses them |

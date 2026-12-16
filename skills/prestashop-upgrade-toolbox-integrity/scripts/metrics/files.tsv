@@ -7,7 +7,7 @@
 #   capturable on both sides; every metric exists in 1.6 and in 9.
 #
 # 🔴 Why this file exists: nothing in this ecosystem looked at the filesystem. The whole product
-# image library lives in @ROOT@/img, digital products in @ROOT@/download, customer uploads in
+# image library lives in @ROOT@/img, digital products and product attachments in @ROOT@/download, customer uploads in
 # @ROOT@/upload, overridden mail templates in @ROOT@/mails. A move that carries only the
 # database loses all of it, and every SQL metric stays green. The cutover checklist says "image
 # derivatives regenerated" — which presupposes the ORIGINALS arrived, and nothing checked that.

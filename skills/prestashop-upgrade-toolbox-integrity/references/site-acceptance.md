@@ -122,7 +122,7 @@ bottom half of this table on both sides; run it with a shell as the interpreter
 | favicon, logo | served, and the shop's own, not the default theme's — `verify_theme.py` (`prestashop-upgrade-toolbox-theme`) checks both on the staging, against a vanilla install with `--vanilla-base` |
 | **`img/p/` originals** | one per `<prefix>_image` row. Nothing in a database move carries them, and every row count stays green without them |
 | **image derivatives** | regenerated for every active image type — originals × active types ≈ derivatives. "Regenerated" is meaningless if the originals never arrived |
-| **`download/`** | the files of digital products already sold. A customer who cannot re-download what they paid for is a support ticket with a legal edge |
+| **`download/`** | the files of digital products already sold and product attachments (`<prefix>_attachment.file`). A customer who cannot re-download what they paid for is a support ticket with a legal edge; a missing product attachment (data sheet, manual) fails silently until a customer clicks the link |
 | **`upload/`, overridden `mails/`** | customer attachments; mail templates the shop had customised (the target sends the vanilla wording, silently) |
 | Catalogue feeds | compared **offline** against a golden master; never wire a real third-party account to a working copy |
 | Server rewrite rules | the production **custom** rules inventoried and carried over (module rewrites, inherited 301s, a renamed admin directory) |

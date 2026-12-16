@@ -97,7 +97,7 @@ the fresh install.
 > hops as containers, one runtime per hop, before naming a cutover date.
 
 **Then carry the files.** `img/` (the whole photo library), `download/` (digital products already
-sold), `upload/`, and any overridden `mails/` template. No schema upgrade and no table copy
+sold and product attachments), `upload/`, and any overridden `mails/` template. No schema upgrade and no table copy
 touches them, and every row count stays green without them. Regenerate the image derivatives
 afterwards — which only means something if the originals arrived, so measure both
 (`prestashop-upgrade-toolbox-integrity`, `metrics/files.tsv`).
