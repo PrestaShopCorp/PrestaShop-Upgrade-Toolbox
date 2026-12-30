@@ -22,6 +22,12 @@ Two kinds of route, both needed:
   Here the transport is asserted FIRST, the body only after, matching is case-insensitive and
   counts occurrences, and a run that tested nothing fails.
 
+🔴 Text is compared after HTML entities are decoded, in the body and in the needle. A page can
+   serve its accented text as entities (`Pr&eacute;nom`, `&#233;`) — a module that rewrites the
+   page through DOMDocument does — and on the raw body a must-contain needle in plain text fails
+   for nothing, while a must-not-contain needle can never be found: the soft-404 guard stays
+   announced and sees nothing.
+
 🔴 SOFT 404s. A URL inventory and a status code both call a soft 404 healthy. Two assertions
    catch it, and both are per-route because only you know what the page should say:
      * must-not-contain — the shop's own not-found wording, in every selling language;
@@ -53,6 +59,7 @@ STATUS values:
   failures    — at least one route failed (listed)
   ok          — every route passed
 """
+import html
 import os
 import re
 import shlex
@@ -103,10 +110,16 @@ def text_bytes(body):
     return total
 
 
+def plain(text):
+    """HTML entities decoded (named and numeric), a no-break space read as a space, lowercased."""
+    return html.unescape(text).replace("\xa0", " ").lower()
+
+
 def occurrences(body, needle):
-    """Case-insensitive occurrences, not lines: minified markup puts everything on one line."""
-    needle = needle.lower()
-    return sum(line.count(needle) for line in body.decode("utf-8", "replace").lower().split("\n"))
+    """Case-insensitive occurrences, not lines: minified markup puts everything on one line. Body
+    and needle are compared with their HTML entities decoded."""
+    needle = plain(needle)
+    return sum(line.count(needle) for line in plain(body.decode("utf-8", "replace")).split("\n"))
 
 
 class Transport:
