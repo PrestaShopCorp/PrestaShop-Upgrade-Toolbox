@@ -28,6 +28,7 @@ MyISAM, if any. A row run by hand cites its output saved under `logs/`: a result
 | No table left on MyISAM before the hop to 9 | `hop_check.py engines …` — on the clone between the hop to 8 and the hop to 9; cite its log | innodb | |
 | Tables renamed to the new install's prefix | `landing_check.py prefix --sql-cmd {staging.SQL_CMD} --config {staging.CONFIG_FILE} --old-prefix {clone.PREFIX}` | renamed | |
 | No leftover after the clean-up | `landing_check.py leftovers --sql-cmd {staging.SQL_CMD} --prefix {staging.PREFIX} --shell-cmd {staging.SHELL_CMD} --root {staging.ROOT}` | clean | |
+| Every file the database names in download/ is there | `landing_check.py downloads --sql-cmd {staging.SQL_CMD} --prefix {staging.PREFIX} --shell-cmd {staging.SHELL_CMD} --root {staging.ROOT}` | files-present | |
 | Customer passwords still verifiable | `check-password-lineage.py --source-config {source.CONFIG_FILE} --target-config {staging.CONFIG_FILE} --target-php {staging.PHP_CMD} --target-root {staging.ROOT}` | ok | |
 
 ## Hops

@@ -249,7 +249,8 @@ du -sh img download upload mails 2>/dev/null
 ```sql
 SELECT COUNT(*) FROM <prefix>_image;                            -- should match the originals
 SELECT id_image_type, name, width, height FROM <prefix>_image_type;   -- formats to regenerate
-SELECT COUNT(*) FROM <prefix>_product_download;                 -- digital products
+SELECT COUNT(*) FROM <prefix>_product_download;                 -- digital products, files in download/
+SELECT COUNT(*) FROM <prefix>_attachment;                       -- product attachments, files in download/
 ```
 
 Nothing in a dump, a schema upgrade or a table copy carries `img/`, `download/`, `upload/` or an
