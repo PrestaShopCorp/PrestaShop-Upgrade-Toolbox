@@ -642,9 +642,10 @@ guardrails cut services, its server is not production's.
 - **response times** of the pages above (K).
 
 Store them with the date and the command that produced them; acceptance re-runs the same
-commands against the target.
+commands against the target. The reference carts have no command: store each cart's written
+definition, its totals, who built it and when.
 
-**Done when** — Each list above is on file, dated, with the command that reproduces it.
+**Done when** — Each list above is on file, dated, with the command that reproduces it — or, for the reference carts, each cart's written definition, its totals, who built it and when.
 
 ## Contradictory review — before calling the audit done
 
