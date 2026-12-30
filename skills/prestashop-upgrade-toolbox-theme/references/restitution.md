@@ -17,6 +17,8 @@ themes/<name>/
 ├── templates/catalog/listing/category.tpl
 ├── templates/cms/page.tpl
 ├── templates/_partials/header.tpl, footer.tpl
+├── pdf/<name>.tpl                      # a customised document, if one is kept
+├── mails/<iso>/<name>.html, .txt       # a customised e-mail, if one is kept
 └── modules/<module>/views/templates/…  # a module's template, overridden by the theme
 ```
 
@@ -60,6 +62,14 @@ override written from memory compiles, renders nothing, and passes every status 
   its blocks; a module's own markup (menu, cart, account, search, link lists, newsletter) is
   overridden in `themes/<name>/modules/<module>/views/templates/hook/<file>.tpl`, copied from the
   module's template on the target, then changed.
+
+**Documents and e-mails.** For each PDF or e-mail template the audit found in the old theme, and
+each one customised in the shop's own `pdf/` or `mails/`, decide: dropped, or rebuilt in the child
+theme (`pdf/`, `mails/<iso>/`, `modules/<module>/mails/<iso>/`). Start from the target's own
+template and carry the change over: a template of the old version may use variables the target no
+longer gives it. Then open the document, or the e-mail as received, on the staging. Customised
+e-mails belong in the theme, not in the shop's `mails/`: the cutover regenerates that folder with
+`--overwrite`, which replaces a template of the same name.
 
 **Markers.** Each reproduced page carries `data-mt-page="<page>"` on an element its override
 renders (the skeleton places it). `verify_theme.py` looks for it on the served page: it is the

@@ -58,6 +58,8 @@ header, menu, home sections in order, category, product, footer, shapes, type.
 - Fonts (families, self-hosted or kept on a third-party host, by whose decision):
 - Home built with a page builder: the builder's version for the target, or the home rebuilt in the
   theme (no longer editable in the back office) — decided by, date:
+- PDF and e-mail templates customised in the old shop (theme, `pdf/`, `mails/`), each one dropped or
+  rebuilt in the theme — decided by, date:
 - Modules re-hooked by the theme's hook map, and the database state replayed after `enable`:
 - Content folders the old domain still serves, allowed in the gate (`--allow-asset`), and why they
   keep working after the cutover (same domain, or the folder moved with the files):

@@ -207,7 +207,16 @@ A 1.6 theme is **incompatible** with 9: it will be rebuilt (outside this plugin)
 existing one serves as the visual reference. Measure its divergence anyway — it tells you how
 much bespoke front-end behaviour is hiding in it.
 
-**Done when** — The theme actually served is identified; its own behaviour is read — overridden module templates, custom JavaScript (what it calls, which third parties it loads), hard-coded IDs and URLs; the templates actually used are separated from the dead ones; what the new front must reproduce is listed.
+**The documents and e-mails the theme customises.** PrestaShop reads a PDF or e-mail template in
+the theme before its own, so a copy left there is what the customer receives. The new theme does
+not have it: the target then sends the standard wording, with no error.
+
+```bash
+# PDF and e-mail templates the served theme carries, its modules' included:
+find "$L/themes/<theme>" -type f \( -path '*/pdf/*' -o -path '*/mails/*' \) ! -name index.php
+```
+
+**Done when** — The theme actually served is identified; its own behaviour is read — overridden module templates, custom JavaScript (what it calls, which third parties it loads), hard-coded IDs and URLs; the templates actually used are separated from the dead ones; the PDF and e-mail templates the theme carries are listed; what the new front must reproduce is listed.
 
 ## E. Data — and the files, which no data query sees
 
