@@ -39,6 +39,10 @@ answered 2xx even once. A redirect a third party follows is still a surface — 
 to the new one must exist on the target too — so an endpoint under `redirect` that looks like a
 real caller (regular days, no scanner user agent) gets its own line. The log does not say where a
 redirect points: read it before deciding.
+A module's front controller (`/module/<name>/<controller>`, `fc=module`) keeps its `http` key even
+when every answer was a redirect: a payment validation answers by redirecting to the order
+confirmation, and `redirect *` would drop it with the probes without a word. A script called
+directly under /modules/ does not: scanners probe that folder, so read those lines yourself.
 
 Privacy: client IP addresses are counted, never printed.
 
@@ -92,6 +96,8 @@ LOG_LINE = re.compile(
 STATIC = re.compile(r"\.(css|js|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|eot|otf|mp4|webm"
                     r"|mp3|pdf)$", re.I)
 CODE_KEYS = ("fc", "module", "controller")
+# A module's front controller, in an endpoint: friendly URL (any prefix: language, subfolder) or not.
+MODULE_FRONT = re.compile(r"^[^?]*/module/[^/?]+/[^/?]+|\?(?:.*&)?fc=module(?:&|$)")
 FATES = ("keep", "replace", "drop")
 LIST_CAP = 60
 
@@ -197,7 +203,7 @@ def scan(log_lines, cron_entries, page_rx, skip_rx, include_errors, days=None):
                                       "ua": {}, "cron": True})
         s["hits"] += 1
     for key in [k for k, s in surfaces.items() if k.startswith("http ") and s["statuses"]
-                and all(300 <= x < 400 for x in s["statuses"])]:
+                and all(300 <= x < 400 for x in s["statuses"]) and not MODULE_FRONT.search(k)]:
         surfaces["redirect " + key[len("http "):]] = surfaces.pop(key)
     return parsed, unparsed, surfaces
 

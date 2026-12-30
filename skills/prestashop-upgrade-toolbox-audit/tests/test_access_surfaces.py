@@ -25,6 +25,8 @@ The cases that matter are the RED ones:
   shop that redirects unknown paths, the scanner probes are keyed apart, so one `redirect *` line
   covers them and the only other way out, `http /*`, no longer does: a real surface that answered
   2xx even once can never fall into the line written for the probes.
+* `test_module_controller_that_only_redirects_stays_http` — a payment validation answers with a
+  redirect to the order confirmation: `redirect *` must not drop it with the probes.
 
 Run: python3 test_access_surfaces.py
 """
@@ -140,6 +142,24 @@ class AccessSurfacesTest(unittest.TestCase):
         self.assertEqual(status, "uninventoried")
         self.assertIn("SURFACES=4 (http=1 redirect=3 cron=0)", out)
         self.assertIn("http /feed.xml", out)
+
+    def test_module_controller_that_only_redirects_stays_http(self):
+        # A friendly URL, one with a language prefix, and the same controller without friendly URLs.
+        paths = ("/module/samplepay/validation", "/fr/module/samplepay/validation?id_cart=7",
+                 "/index.php?fc=module&module=samplepay&controller=validation")
+        extra = "".join(log("198.51.100.7", "%02d" % d, p, status=302) for d in range(1, 9) for p in paths)
+        # A script under /modules/ is where scanners probe: it stays with the redirects.
+        extra += "".join(log("203.0.113.10", "%02d" % d, "/modules/samplepay/validation.php", status=302)
+                         for d in range(1, 9))
+        status, _, out = self.redirecting(
+            extra=extra,
+            inventory="redirect *\tnobody\tdrop\tunknown paths answer 302 to the home page\n")
+        self.assertEqual(status, "uninventoried")
+        self.assertIn("SURFACES=7 (http=3 redirect=4 cron=0)", out)
+        for key in ("http /module/samplepay/validation", "http /fr/module/samplepay/validation?id_cart",
+                    "http /index.php?controller=validation&fc=module&module=samplepay",
+                    "redirect /modules/samplepay/validation.php"):
+            self.assertIn(key, out)
 
     def test_catch_all_line_does_not_cover_redirects(self):
         status, _, out = self.redirecting(inventory="http /*\tnobody\tdrop\tnoise\n")
