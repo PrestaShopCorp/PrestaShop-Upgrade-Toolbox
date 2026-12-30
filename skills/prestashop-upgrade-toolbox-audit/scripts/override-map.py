@@ -34,7 +34,8 @@ and a partial copy can be short. A method that calls parent:: is EXTEND only whe
     --methods-out; lone braces and the statements that call parent:: are not counted), and
   * parent:: is called outside any branch (if, else, a loop, switch, catch) — or, if it is called
     only inside a branch, when no statement of the core is found in it at all: the other paths then
-    run the override's own code, while a partial copy there would drift with the core.
+    run the override's own code, while a partial copy there would drift with the core. A path that
+    returns before the parent:: call, without having called parent:: itself, counts the same way.
 Why 30 %: the wrappers met in practice repeat at most the core's reading of its arguments and its
 return; and the two errors do not cost the same. A wrapper read as REPLACE costs a reading; a
 partial copy read as EXTEND drifts silently when the core changes. So the threshold is low, and a

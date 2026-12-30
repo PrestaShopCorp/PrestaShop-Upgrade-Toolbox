@@ -223,9 +223,9 @@ class BasketCore
 class OverrideSharedStatements(unittest.TestCase):
     """EXTEND / REPLACE on the statements shared with the core method. Every test below failed on
     the length rule (EXTEND = calls parent:: and shorter than 60 % of the core method), except
-    `test_full_copy_with_parent_stays_replace`, `test_guard_repeating_the_core_arguments_is_replace`
-    and `test_parent_in_one_branch_sharing_nothing_stays_extend`, which pin what the new rule must
-    not change."""
+    `test_full_copy_with_parent_stays_replace`, `test_guard_repeating_the_core_arguments_is_replace`,
+    `test_parent_in_one_branch_sharing_nothing_stays_extend` and the three tests on early returns
+    that stay EXTEND, which pin what the new rule must not change."""
 
     def map(self, core_rel, core, ovr_rel, ovr, core_in_shop=False):
         self.assertTrue(PHP, "no PHP CLI found: set PHP=/path/to/php (this test does not skip)")
@@ -365,6 +365,88 @@ class OverrideSharedStatements(unittest.TestCase):
             return parent::total($withTax);
         }
         return $this->customTotal($withTax);
+    }
+""")
+        self.assertEqual(methods, {"total": "EXTEND"})
+
+    def test_partial_copy_that_returns_before_parent_is_replace(self):
+        # 🔴 The mirror of the one-branch case: parent:: is at the top level, but the first path
+        # returns a partial copy (17 % of the core, under the threshold) before reaching it.
+        methods, _, _ = self.basket("""
+    {
+        if ($withTax) {
+            $sum = 0;
+            foreach ($this->lines as $line) {
+                $price = $line['price'] * $line['qty'];
+                $sum += $price * 1.2;
+            }
+            return round($sum, 2);
+        }
+        return parent::total($withTax);
+    }
+""")
+        self.assertEqual(methods, {"total": "REPLACE"})
+
+    def test_parent_in_a_nested_branch_does_not_cover_the_return_after_it(self):
+        methods, _, _ = self.basket("""
+    {
+        if ($withTax) {
+            if ($this->free) {
+                return parent::total($withTax);
+            }
+            $sum = 0;
+            foreach ($this->lines as $line) {
+                $sum += $line['price'] * $line['qty'] * 1.2;
+            }
+            return $sum;
+        }
+        return parent::total($withTax);
+    }
+""")
+        self.assertEqual(methods, {"total": "REPLACE"})
+
+    def test_early_return_sharing_nothing_stays_extend(self):
+        methods, _, _ = self.basket("""
+    {
+        if ($this->custom) {
+            return $this->customTotal($withTax);
+        }
+        return parent::total($withTax);
+    }
+""")
+        self.assertEqual(methods, {"total": "EXTEND"})
+
+    def test_early_returns_that_call_parent_stay_extend(self):
+        # Every path calls parent::, in the return itself or before it. `return $sum;` is shared
+        # with the core, so the share alone does not settle it.
+        methods, _, _ = self.basket("""
+    {
+        if ($this->guest) {
+            return parent::total(false);
+        }
+        if (!$withTax) {
+            $sum = parent::total(false);
+            $this->log($sum);
+            return $sum;
+        }
+        $sum = parent::total(true);
+        $this->log($sum);
+        return $sum;
+    }
+""")
+        self.assertEqual(methods, {"total": "EXTEND"})
+
+    def test_return_of_a_closure_is_not_an_early_return(self):
+        methods, _, _ = self.basket("""
+    {
+        if ($withTax) {
+            usort($this->lines, function ($a, $b) {
+                return $a['qty'] - $b['qty'];
+            });
+        }
+        $sum = parent::total($withTax);
+        $this->log($sum);
+        return $sum;
     }
 """)
         self.assertEqual(methods, {"total": "EXTEND"})

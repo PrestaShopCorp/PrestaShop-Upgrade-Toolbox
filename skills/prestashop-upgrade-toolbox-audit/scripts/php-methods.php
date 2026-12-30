@@ -48,9 +48,15 @@ for ($i = 0; $i < $n; $i++) {
     if ($t[$k] === ';') continue;                                      // abstract / interface
     // parent_always: a parent:: call in a statement of the body's top level that is not a branch
     // (if, else, a loop, switch, catch). A parent:: met only inside a branch leaves the other paths
-    // to the override's own code. Not seen: a ternary or a short-circuit inside one statement.
+    // to the override's own code. So does a `return` met before that call, when neither it nor the
+    // blocks it sits in called parent:: first. The return of a closure does not leave the method.
+    // Not seen: a ternary or a short-circuit inside one statement; and a branch without braces that
+    // calls parent:: and goes on is taken as covering the returns that follow it.
     $depth = 0; $body = ''; $parent = false; $always = false; $end = $start;
     $pdepth = 0; $atStart = false; $branch = false;
+    $early = false; $called = [];                 // $called: open blocks that called parent::, by depth
+    $ret = 0; $retParent = false;                 // depth of the return being read, 0 if none
+    $closure = 0; $closureNext = false;           // depth of the closure being read, 0 if none
     $branchTokens = [T_IF, T_ELSE, T_ELSEIF, T_FOREACH, T_FOR, T_WHILE, T_DO, T_SWITCH, T_CATCH];
     for ($m = $k; $m < $n; $m++) {
         $x = $t[$m]; $s = is_array($x) ? $x[1] : $x;
@@ -62,12 +68,26 @@ for ($i = 0; $i < $n; $i++) {
         if (is_array($x)) {
             // "{$x}" in a string is T_CURLY_OPEN whose text is "{" (counted below); "${x}" is not.
             if ($x[0] === T_DOLLAR_OPEN_CURLY_BRACES) $depth++;
-            if ($x[0] === T_STRING && strtolower($x[1]) === 'parent') { $parent = true; if (!$branch) $always = true; }
+            if ($x[0] === T_STRING && strtolower($x[1]) === 'parent') {
+                $parent = true;
+                if (!$branch && !$early) $always = true;
+                if ($ret) $retParent = true; else $called[$depth] = true;
+            }
+            if ($x[0] === T_FUNCTION && !$closure) $closureNext = true;
+            if ($x[0] === T_RETURN && !$closure) { $ret = $depth; $retParent = false; }
         }
         if ($s === '(') $pdepth++;
         if ($s === ')') $pdepth--;
-        if ($s === '{') { $depth++; if ($depth === 1) $atStart = true; }
-        if ($s === '}') { $depth--; if ($depth === 1) $atStart = true; }
+        if ($s === '{') {
+            $depth++; if ($depth === 1) $atStart = true;
+            if ($closureNext) { $closure = $depth; $closureNext = false; }
+        }
+        if ($s === '}') {
+            unset($called[$depth]);
+            if ($depth === $closure) $closure = 0;
+            $depth--; if ($depth === 1) $atStart = true;
+        }
+        if ($s === ';' && $ret === $depth) { if (!$retParent && !$called) $early = true; $ret = 0; }
         if ($s === ';' && $depth === 1 && $pdepth === 0) $atStart = true;
         $body .= $s;
         if ($depth === 0) { $i = $m; break; }
