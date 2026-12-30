@@ -71,7 +71,8 @@ the fresh install.
   cookie-key invariant, marker substitution and the files no database move carries:
   [references/landing-the-data.md](references/landing-the-data.md).
 - `scripts/landing_check.py` — the prefix renamed with no table left behind, and no leftover:
-  menu entries of absent modules, ghost modules, entities missing a translation or a shop.
+  menu entries of absent modules, ghost modules, entities missing a translation or a shop; and
+  every file the database names in `download/` present on the target.
 - `scripts/check-password-lineage.py` — proves the lineage through the target's own runtime.
 
 > 🔴 **Never trust an exit code as a post-condition.** The upgrade tool can exit 0 meaning
@@ -97,8 +98,9 @@ the fresh install.
 > hops as containers, one runtime per hop, before naming a cutover date.
 
 **Then carry the files.** `img/` (the whole photo library), `download/` (digital products already
-sold), `upload/`, and any overridden `mails/` template. No schema upgrade and no table copy
-touches them, and every row count stays green without them. Regenerate the image derivatives
+sold **and product attachments**, `<prefix>_attachment.file`), `upload/`, and any overridden
+`mails/` template. No schema upgrade and no table copy touches them, and every row count stays
+green without them. Regenerate the image derivatives
 afterwards — which only means something if the originals arrived, so measure both
 (`prestashop-upgrade-toolbox-integrity`, `metrics/files.tsv`).
 
@@ -153,7 +155,8 @@ symptom reaches you as "the site is broken".
   and the clean-up after it (`landing_check.py leftovers`, `STATUS: clean`);
 - `scripts/check-password-lineage.py` passes, including the effective-key and end-to-end checks;
 - the files are over — `img/`, `download/`, `upload/`, overridden `mails/` — and the derivatives
-  regenerated, both **measured**, not assumed;
+  regenerated, both **measured**, not assumed; and every file the database names in `download/` is
+  there (`landing_check.py downloads`, `STATUS: files-present`);
 - the search index is rebuilt and non-empty;
 - the employees/permissions decision is recorded, and the back office opens for a non-SuperAdmin
   profile;
