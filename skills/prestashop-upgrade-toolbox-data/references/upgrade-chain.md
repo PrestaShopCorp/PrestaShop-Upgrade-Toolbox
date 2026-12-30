@@ -66,12 +66,16 @@ Consequences to plan for **before** naming a date:
     - the **module marketplace API** (`api.addons.prestashop.com` in the tool's code) receives the
       module list and its answers decide the uninstalls: it is **never** reopened, whatever blocks;
     - the **distribution and update APIs** (`api.prestashop.com`, `api.prestashop-project.org`)
-      are asked for release metadata. If the tool refuses to start with them cut, first check that
-      the starting version's manifest (`config/xml/<starting version>.xml`) is on disk **and
-      recent**: the tool fetches again a copy older than its check delay (12 hours in 6.2.0) and,
-      offline, then has none — it does not fall back on the stale file. Copy it in, or touch it,
-      right before the hop. Only if it still refuses, reopen these hosts — never the marketplace —
-      and write in `01-data.md` which host, why, and the tool's version;
+      serve release metadata and native module archives. Whether the tool starts with them cut
+      depends on its version:
+      - 6.2.0 reads the starting version's manifest (`config/xml/<starting version>.xml`) from disk
+        when it is less than 12 hours old, and does not fall back on an older one: copy it in, or
+        touch it, right before the hop;
+      - 7.6.6 asks `api.prestashop-project.org` before it looks at the disk, so no local file is
+        enough: reopen that host only, never the marketplace.
+
+      Whenever a host is reopened, write in `01-data.md` which one, why, the tool's version and the
+      native modules it downloaded;
   - **read the tool's list of modules to uninstall before the hop**: it must be empty, or each
     entry decided; back up the tables and configuration keys of any module on it, and compare
     them after the hop;
