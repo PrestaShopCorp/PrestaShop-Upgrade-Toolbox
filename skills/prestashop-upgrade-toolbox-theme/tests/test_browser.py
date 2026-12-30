@@ -144,6 +144,19 @@ class Browser(unittest.TestCase):
         self.assertIn("!i.complete", browser.SETTLE)
         self.assertIn("not_loaded", browser.SETTLE)
 
+    def test_settle_scrolls_at_once_whatever_the_theme_says(self):
+        # Under `scroll-behavior: smooth`, a plain scrollTo(0, y) reads the images before it moved.
+        self.assertIn("behavior: 'instant'", browser.SETTLE)
+        self.assertNotIn("scrollTo(0", browser.SETTLE)
+
+    def test_settle_leaves_out_the_images_outside_the_viewport_sideways(self):
+        # A carousel's off-screen images never load by scrolling down: awaited or counted, they
+        # would keep the page incomplete on every run.
+        self.assertIn("r.right > 0 && r.left < innerWidth", browser.SETTLE)
+        for use in ("inView", "inShot"):
+            body = browser.SETTLE.split("const %s = " % use, 1)[1].split("};", 1)[0]
+            self.assertIn("across(r)", body)
+
     def test_a_page_script_error_fails_loudly(self):
         os.environ["FAKE_MODE"] = "js-error"
         with browser.Renderer(self.fake) as r:

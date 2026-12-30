@@ -50,7 +50,10 @@ BUNDLES = (("com.google.Chrome", "Google Chrome"), ("org.chromium.Chromium", "Ch
 # Scroll the page down and back, so lazy images and blocks load before anything is read. Scrolling
 # only STARTS a lazy image: at each step the images in view are awaited (STEP_WAIT_MS each step,
 # SETTLE_WAIT_MS in all), and the rendered images still loading at the end are counted, so that a
-# page shot with empty image blocks is reported instead of passing for complete.
+# page shot with empty image blocks is reported instead of passing for complete. The scroll is
+# instant whatever the theme says: under `scroll-behavior: smooth` the page has not moved yet when
+# its images are read. An image outside the viewport sideways (a carousel) never loads by scrolling
+# down and is not in the shot: it is neither awaited nor counted.
 STEP_WAIT_MS, SETTLE_WAIT_MS = 3000, 15000
 SETTLE = """(async () => {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -58,17 +61,21 @@ SETTLE = """(async () => {
   const h = Math.min(document.documentElement.scrollHeight, 24000);
   const rendered = i => i.getClientRects().length > 0 && (i.currentSrc || i.src);
   const loading = top => [...document.images].filter(i => rendered(i) && !i.complete && top(i));
-  const inView = i => { const r = i.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+  const go = y => window.scrollTo({top: y, left: 0, behavior: 'instant'});
+  const across = r => r.right > 0 && r.left < innerWidth;
+  const inView = i => { const r = i.getBoundingClientRect();
+    return across(r) && r.bottom > 0 && r.top < innerHeight; };
+  const inShot = i => { const r = i.getBoundingClientRect(); return across(r) && r.top + scrollY < h; };
   const settle = async () => { const stop = Math.min(end, Date.now() + %d);
     while (Date.now() < stop && loading(inView).length) { await sleep(100); } };
-  for (let y = 0; y < h; y += 700) { window.scrollTo(0, y); await sleep(60); await settle(); }
-  window.scrollTo(0, 0);
+  for (let y = 0; y < h; y += 700) { go(y); await sleep(60); await settle(); }
+  go(0);
   await settle();
   if (document.fonts && document.fonts.ready) { await document.fonts.ready; }
   await sleep(400);
   const nav = performance.getEntriesByType('navigation')[0];
   return {status: nav && nav.responseStatus ? nav.responseStatus : 0,
-          not_loaded: loading(i => i.getBoundingClientRect().top + scrollY < h).length};
+          not_loaded: loading(inShot).length};
 })()""" % (SETTLE_WAIT_MS, STEP_WAIT_MS)
 MAX_SHOT_HEIGHT = 16000
 
