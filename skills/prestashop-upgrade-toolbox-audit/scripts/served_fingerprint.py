@@ -39,7 +39,7 @@ cookie set by a script. The tag manager's id is in tag.set; what it loads is che
 (consent and measurement, in the before/after checks of the integrity step).
 
 Usage:
-  served_fingerprint.py --base <url> --pages <file> --out <dir>
+  served_fingerprint.py --base <url> --pages <file> --out <dir> [--delay <seconds>]
 
   --base   the shop's base URL, scheme and host (https://www.example.com)
   --pages  one path per line, '#' comments and blank lines ignored: at least one page of each
@@ -49,6 +49,8 @@ Usage:
            capture is a record, never overwritten. It is written only when every page answered
            200, so a capture that exists is a complete one — the comparison that reads it needs no
            other proof
+  --delay  seconds to wait between two pages (default 0), for a production that bans bursts of
+           requests: set it from that production's own limit
 
 STATUS values:
   bad-args     — missing argument, unreadable page list, no page in it, --out already exists
@@ -60,6 +62,7 @@ Exit code: 0 for captured; 1 otherwise.
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -123,13 +126,15 @@ def read_page(base_host, body, cookies, sets):
         sets["form"].add(as_path(action) if action.strip() else "(same page)")
 
 
-def capture(base, pages, out):
+def capture(base, pages, out, delay=0.0):
     base_host = (urllib.parse.urlsplit(base).hostname or "").lower()
     if not base_host:
         raise BadArgs("--base %s has no host" % base)
     sets = {k: set() for k in KINDS}
     failed = []
-    for path in pages:
+    for n, path in enumerate(pages):
+        if n and delay:
+            time.sleep(delay)
         code, body, cookies = fetch(base.rstrip("/") + "/" + path.lstrip("/"))
         sets["page"].add("%s|%d" % (path, code))
         if code != 200:
@@ -152,7 +157,7 @@ def main(argv):
     opts, i = {}, 0
     try:
         while i < len(argv):
-            if argv[i] not in ("--base", "--pages", "--out") or i + 1 >= len(argv):
+            if argv[i] not in ("--base", "--pages", "--out", "--delay") or i + 1 >= len(argv):
                 raise BadArgs("unexpected argument %s" % argv[i])
             opts[argv[i]] = argv[i + 1]
             i += 2
@@ -168,7 +173,8 @@ def main(argv):
             raise BadArgs("%s lists no page" % opts["--pages"])
         if os.path.exists(opts["--out"]):
             raise BadArgs("%s already exists — a capture is never overwritten" % opts["--out"])
-        status, report = capture(opts["--base"], pages, opts["--out"])
+        status, report = capture(opts["--base"], pages, opts["--out"],
+                                 delay=float(opts.get("--delay", "0")))
     except BadArgs as exc:
         print("STATUS: bad-args (%s)" % exc)
         return 1

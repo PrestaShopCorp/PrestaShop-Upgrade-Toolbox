@@ -13,6 +13,13 @@ The cases that matter are the RED ones:
   window is too short or the caller already stopped.
 * `test_incomplete_inventory_fails` — an owner-less line is not an inventory.
 * `test_bad_format_fails` — logs in an unexpected format must not read as "nothing called".
+* `test_log_with_no_readable_line_is_bad_format` — a log of which not one line is read is a
+  format problem, not an empty window.
+* `test_vhost_combined_reads_as_its_combined_twin` — Apache's vhost_combined (the Debian/Ubuntu
+  default for virtual hosts) is the combined line after a `vhost:port ` prefix.
+* `test_vhost_file_next_to_combined_one_is_read` — a folder holding a combined `access.log` and a
+  vhost_combined file: the vhost lines stay under the one-in-five tolerance, so a surface called
+  only through them must still be listed, not lost behind an `inventoried`.
 * `test_ips_are_never_printed` — callers are counted, not listed.
 
 Run: python3 test_access_surfaces.py
@@ -135,6 +142,37 @@ class AccessSurfacesTest(unittest.TestCase):
         path = self.write("odd.log", "this is not an access log\n" * 5 + LOG)
         status, rc, _ = self.run_main("scan", "--log", path)
         self.assertEqual((status, rc), ("bad-format", 1))
+
+    def test_log_with_no_readable_line_is_bad_format(self):
+        path = self.write("odd.log", "this is not an access log\n" * 5)
+        status, rc, out = self.run_main("scan", "--log", path)
+        self.assertEqual((status, rc), ("bad-format", 1))
+        self.assertIn("LOG_LINES=0 UNPARSED=5", out)
+
+    def test_vhost_combined_reads_as_its_combined_twin(self):
+        vhost = "".join("www.example.test:443 " + line for line in LOG.splitlines(True))
+        families = self.write("families.tsv", FAMILIES)
+        combined = self.run_main("scan", "--log", self.write("access.log", LOG),
+                                 "--families", families)
+        status, rc, out = self.run_main("scan", "--log", self.write("vhost.log", vhost),
+                                        "--families", families)
+        self.assertEqual((status, rc, out), combined)
+        self.assertIn("LOG_LINES=%d UNPARSED=0" % len(LOG.splitlines()), out)
+
+    def test_vhost_file_next_to_combined_one_is_read(self):
+        os.makedirs(os.path.join(self.tmp, "logs"))
+        self.write("logs/access.log", LOG)
+        self.write("logs/other_vhosts_access.log",
+                   "www.example.test:443 " + log("203.0.113.20", "02", "/module/partnersync/pull?token=a")
+                   + "www.example.test:443 " + log("203.0.113.20", "05", "/module/partnersync/pull?token=b"))
+        inv = self.write("inventory.tsv",
+                         "http /modules/feedexport/*\tmarketing\treplace\tplatform reads the new feed\n"
+                         "http /index.php?*module=shipbridge*\tlogistics\tkeep\tpartner polls OK\n")
+        status, rc, out = self.run_main("scan", "--log", os.path.join(self.tmp, "logs"),
+                                        "--families", self.write("families.tsv", FAMILIES),
+                                        "--inventory", inv)
+        self.assertEqual((status, rc), ("uninventoried", 1))
+        self.assertIn("http /module/partnersync/pull?token", out)
 
     def test_one_day_of_logs_is_no_coverage(self):
         # A partner called 50 times in one day: one day of logs cannot show a weekly caller, and
