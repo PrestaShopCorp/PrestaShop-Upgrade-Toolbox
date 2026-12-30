@@ -216,7 +216,7 @@ ones a code-only audit misses.
 | # | Workstream | Method | Decisive for |
 |---|---|---|---|
 | A | Modified core files | `diff` against the exact vanilla release | upgrade vs fresh |
-| B | Overrides | inventory, portability, and the **subsystems they short-circuit** (whose configuration is dead code) | carry-over effort |
+| B | Overrides | inventory, portability, and the **subsystems they short-circuit** (whose configuration is dead code) | carry-over size |
 | C | Modules | starting from what **production serves**; automatic triage (native / official / third-party / custom) then focus; name/directory **case** check; vendor, licence and **known vulnerabilities** per module; settings held on the **third party's side**; table prefix written by hand | replace or rewrite |
 | D | Theme | the theme **actually served**, then diff against vanilla | new front (`prestashop-upgrade-toolbox-theme`) |
 | E | Data **and files** | volumes, custom tables and columns, multi-language, purgeable junk — plus `img/`, `download/`, `upload/`, overridden `mails/`, which no data query sees | ETL plan |
