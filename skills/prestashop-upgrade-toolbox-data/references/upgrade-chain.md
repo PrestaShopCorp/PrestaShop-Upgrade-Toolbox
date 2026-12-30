@@ -23,20 +23,32 @@ schema, and it runs its data migrations through that code. You cannot point it a
 
 Consequences to plan for **before** naming a date:
 
-- **Each hop needs its own PHP version.** A 1.6 clone will not boot on the PHP that runs 9, and
-  9 will not boot on the PHP that runs 1.6. Write the hop table down with the runtime next to it:
+- **Each hop needs its own PHP version, one that both ends of the hop accept.** A 1.6 clone will
+  not boot on the PHP that runs 9, and 9 will not boot on the PHP that runs 1.6. And the tool runs
+  inside the shop it upgrades: the hop's container boots the **starting** version, and the version
+  it lands on runs in the same container. Its PHP must be in both ranges, not only the target's.
+  Write the hop table down with the runtime next to it:
 
-  | Hop | PrestaShop | PHP it must boot on |
+  | Hop | PrestaShop | PHP of the hop's container: accepted by the starting version **and** the target version |
   |---|---|---|
-  | 0 | the source, as it is | whatever production runs (often ≤ 7.1 for 1.6) |
-  | 1 | 1.7.x | 7.1 – 7.4 |
-  | 2 | 8.x | 7.4 – 8.1 |
+  | 0 | the source, as it is (no hop: the copy you start from) | whatever production runs (often ≤ 7.1 for 1.6) |
+  | 1 | 1.6 → 1.7.x | the overlap of the two ranges. 1.6 declares none in `install_version.php`, and 1.7 declares a maximum only from 1.7.8 (7.4): read both releases' notes |
+  | 2 | 1.7.x → 8.x | the overlap of the two ranges: 7.2.5 – 7.4 from 1.7.8 (1.7.8 declares 7.1.3 – 7.4, 8.x 7.2.5 – 8.1) |
   | — | **convert every table to InnoDB** (below) | — |
-  | 3 | 9.x | 8.1 and up |
+  | 3 | 8.x → 9.x | the overlap of the two ranges: 8.1 (8.x declares at most 8.1, 9.x at least 8.1) |
 
-  Re-read the release's own requirements rather than trusting this table — it is the shape that
-  matters, not the exact bounds. Ship the chain as containers, one image per hop, or you will
-  spend the freeze window switching a PHP version by hand.
+  Worked example, 1.7.8 → 8.2 → 9.2. 1.7.8.11 declares PHP 7.1.3 – 7.4, 8.2.9 declares 7.2.5 – 8.1,
+  9.2.1 declares 8.1 – 8.5. So the hop to 8.2 runs on 7.2.5 – 7.4, and the hop to 9.2 on 8.1 only.
+  A hop from 1.7.8 run on 8.1, inside the target's range, dies on a fatal error in the Doctrine
+  DBAL that 1.7 ships.
+
+  When the two ranges do not overlap, no container can run that hop: add an intermediate release
+  whose range overlaps both, and make it a hop of its own.
+
+  Read each range from the release itself, `install/install_version.php`
+  (`_PS_INSTALL_MINIMUM_PHP_VERSION_` and `_PS_INSTALL_MAXIMUM_PHP_VERSION_`), rather than from this
+  page. Ship the chain as containers, one image per hop, or you will spend the freeze window
+  switching a PHP version by hand.
 - **The tool deletes files.** Its module step removes modules it considers incompatible from the
   filesystem, and its sample-removal step deletes demo assets. Neither is reversible on the clone.
   That is fine — the clone is disposable — but it is a reason the *source* is never the thing you
