@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Prove that the upgraded database landed cleanly in the target install: the table prefix is the
-target's own and no table kept the old one, and nothing the legacy shop left behind still points at
-code that is not there.
+target's own and no table kept the old one, nothing the legacy shop left behind still points at code
+that is not there, and every file the database names in download/ is there.
 
 WHY THIS EXISTS
 ---------------
 The upgraded clone is imported whole into a fresh install of the same version (the transplant).
-Two things then go wrong without a sound:
+Three things then go wrong without a sound:
 
   * the prefix. The target is installed with a random prefix of its own (`database_prefix` in its
     parameters file); the import arrives with the source's. A rename that misses tables leaves
@@ -15,7 +15,10 @@ Two things then go wrong without a sound:
     entries of modules whose folder is gone (a 404 in the menu, on every page), module rows with
     no code (a "ghost" the shop tries to load), and entities with no row in a language the shop
     serves or no association with the shop — a supplier without its translation made a real
-    target answer 500 on a page nobody had opened during acceptance.
+    target answer 500 on a page nobody had opened during acceptance;
+  * the files of download/. The import brings the rows that name them, never the files. When the
+    copy of the source lacks one too, the counts of both sides agree, and the first to see it is
+    the customer who clicks the link.
 
   prefix     reads `database_prefix` from the target's parameters file (a local copy), then the
              tables: every one carries that prefix, none carries the old one.
@@ -27,12 +30,21 @@ Two things then go wrong without a sound:
              modules step installs it, and its rows must stay (removing them loses its upgrade
              path): list it in --keep, with the reason. A --keep entry that is no longer a ghost
              (installed since, or misspelt) blocks `clean` until it is removed from the file.
-  Lists are cut at 50 names; a <LIST>_TRUNCATED=<n> line says how many were not printed.
+  downloads  every file named by `attachment.file` (documents a product page offers) and by
+             `product_download.filename` (digital products) exists in the target's download/;
+             each missing one is listed, with the name the customer knows it by.
+             A file already lost on the old shop is reported, not repaired: list it in --keep, with
+             the reason. It stays printed (KEPT) and does not block `files-present`; an entry whose
+             file is back, or that no row names, blocks it until it is removed from the file.
+  Lists are cut at 50 names, but for the files missing from download/; a <LIST>_TRUNCATED=<n> line
+  says how many were not printed.
 
 Usage:
   landing_check.py prefix    --sql-cmd <cmd> --config <parameters.php> --old-prefix <p>
   landing_check.py leftovers --sql-cmd <cmd> --prefix <p> --shell-cmd <cmd> --root <dir>
                              [--shop <id>] [--keep <file>]
+  landing_check.py downloads --sql-cmd <cmd> --prefix <p> --shell-cmd <cmd> --root <dir>
+                             [--keep <file>]
 
   --sql-cmd    the target's database client, reading a query on stdin and printing bare rows
   --config     a local copy of the target's app/config/parameters.php
@@ -40,22 +52,27 @@ Usage:
   --shell-cmd  a shell where the target's files are, reading commands on stdin (sh -s, or
                docker exec -i <app container> sh -s); --root is the document root it sees
   --shop       the shop the associations are counted for (default 1)
-  --keep       modules kept for the modules step, one per line: <module><TAB><reason>
-               ('#' comments and blank lines ignored). Their rows are counted apart
-               (KEPT_FOR_MODULES) and do not block `clean`.
+  --keep       what is known and does not block, one per line: <name><TAB><reason> ('#' comments
+               and blank lines ignored). leftovers: modules kept for the modules step, counted
+               apart (KEPT_FOR_MODULES). downloads: files of download/ already lost on the old
+               shop, by their name on disk, counted apart (LOST_ON_SOURCE).
   Commands are split like a shell command line, never run through a shell.
 
 STATUS values:
   bad-args          — missing argument, unreadable file, no database_prefix in the config file,
                       a --keep line without its reason
-  probe-error       — a query or the folder listing failed, or answered nothing
+  probe-error       — a query or the folder listing failed, or answered nothing; downloads: or
+                      the rows read are not as many as the table holds
   old-prefix-left   — prefix: tables still carry the old prefix (listed)
   foreign-tables    — prefix: tables carry neither prefix (listed): another shop's, or a typo
   renamed           — prefix: every table carries the target's prefix
   leftovers         — leftovers: at least one count is not 0, or a --keep entry is stale (listed)
   clean             — leftovers: every count is 0
+  files-missing     — downloads: at least one file the database names is not there, or a --keep
+                      entry is stale (listed)
+  files-present     — downloads: every file the database names is there, or is in --keep
 
-Exit code: 0 for renamed and clean; 1 otherwise.
+Exit code: 0 for renamed, clean and files-present; 1 otherwise.
 """
 import re
 import shlex
@@ -70,6 +87,11 @@ LANG_ENTITIES = ("product", "category", "cms", "cms_category", "manufacturer", "
 SHOP_ENTITIES = ("product", "category", "cms", "manufacturer", "supplier", "carrier")
 LANG_KEY = {"cms_category": "id_cms_category", "feature_value": "id_feature_value",
             "attribute_group": "id_attribute_group", "order_state": "id_order_state"}
+# Tables whose rows name a file of download/: the label printed for a row, the count's name, the
+# row's id, the file on disk, the name the customer sees.
+DOWNLOADS = (("attachment", "attachment", "ATTACHMENTS", "id_attachment", "file", "file_name"),
+             ("product_download", "file of product", "DIGITAL_PRODUCTS", "id_product", "filename",
+              "display_filename"))
 PREFIX_KEY = re.compile(r"['\"]database_prefix['\"]\s*=>\s*['\"]([^'\"]*)['\"]")
 
 
@@ -153,7 +175,7 @@ def listed(name, items, fmt):
 
 
 def read_keep(path):
-    """{module: reason} from a --keep file; a line without its reason is refused."""
+    """{name: reason} from a --keep file; a line without its reason is refused."""
     try:
         with open(path, encoding="utf-8") as fh:
             lines = fh.read().splitlines()
@@ -165,17 +187,23 @@ def read_keep(path):
             continue
         name, _, reason = line.partition("\t")
         if not name.strip() or not reason.strip():
-            raise BadArgs("--keep %s:%d: a line is <module><TAB><reason>" % (path, n))
+            raise BadArgs("--keep %s:%d: a line is <name><TAB><reason>" % (path, n))
         keep[name.strip()] = reason.strip()
     return keep
 
 
+def names_in(shell_cmd, root, folder):
+    path = "%s/%s" % (root.rstrip("/"), folder)
+    ok, listing = run(shell_cmd, "ls -1 '%s'\n" % path.replace("'", "'\\''"))
+    names = {l.strip() for l in listing.splitlines() if l.strip()} if ok else set()
+    if not names:   # neither folder is empty on a real shop: each holds at least an index.php
+        raise Stop("probe-error", ["  listing %s failed: %s" % (path, listing or "empty")])
+    return names
+
+
 def check_leftovers(sql_cmd, prefix, shell_cmd, root, shop, keep=None):
     keep = keep or {}
-    ok, listing = run(shell_cmd, "ls -1 '%s/modules'\n" % root.rstrip("/").replace("'", "'\\''"))
-    folders = {l.strip() for l in listing.splitlines() if l.strip()} if ok else set()
-    if not ok or not folders:
-        raise Stop("probe-error", ["  listing %s/modules failed: %s" % (root, listing or "empty")])
+    folders = names_in(shell_cmd, root, "modules")
     p = prefix
     counts, problems = [], []
 
@@ -229,20 +257,55 @@ def check_leftovers(sql_cmd, prefix, shell_cmd, root, shop, keep=None):
     return "clean", counts
 
 
+def check_downloads(sql_cmd, prefix, shell_cmd, root, keep=None):
+    keep, lost = keep or {}, []
+    files = names_in(shell_cmd, root, "download")
+    counts, problems = [], []
+    for table, label, name, id_col, file_col, shown_col in DOWNLOADS:
+        ok, total = sql(sql_cmd, "SELECT COUNT(*) FROM %s%s" % (prefix, table))
+        if not ok or not total.isdigit():
+            raise Stop("probe-error", counts + ["  ERROR %s (%s)" % (table, total or "no answer")])
+        ok, listing = sql(sql_cmd, "SELECT %s, %s, %s FROM %s%s ORDER BY %s"
+                          % (id_col, file_col, shown_col, prefix, table, id_col))
+        if not ok:
+            raise Stop("probe-error", counts + ["  ERROR %s (%s)" % (table, listing)])
+        rows = [(l.split("\t", 2) + ["", ""])[:3] for l in listing.split("\n") if l.strip()]
+        if len(rows) != int(total):
+            raise Stop("probe-error", counts + ["  ERROR %s: %d row(s) read, the table holds %s"
+                                                % (table, len(rows), total)])
+        absent = [r for r in rows if r[1] not in files]
+        missing = [r for r in absent if r[1] not in keep]
+        lost += [(label, i, f, shown, keep[f]) for i, f, shown in absent if f in keep]
+        counts.append("%s=%d MISSING=%d" % (name, len(rows), len(missing)))
+        problems += ["  MISSING %s %s: %s (%s)" % (label, i, f or "no file name in the row", shown)
+                     for i, f, shown in missing]
+    if keep:
+        counts.append("LOST_ON_SOURCE=%d" % len(lost))
+        counts += ["  KEPT %s %s: %s (%s) — %s" % row for row in lost]
+        problems += ["  STALE-KEEP %s: not missing, or named by no row — remove it from --keep" % f
+                     for f in sorted(set(keep) - {row[2] for row in lost})]
+    if problems:
+        raise Stop("files-missing", counts + problems)
+    return "files-present", counts
+
+
 def main(argv):
     reasons = {"probe-error": "a query or the folder listing failed",
                "old-prefix-left": "tables still carry the source's prefix",
                "foreign-tables": "tables carry neither prefix",
                "renamed": "every table carries the target's prefix",
                "leftovers": "rows still point at absent code or miss a translation or a shop",
-               "clean": "no ghost module, no dead menu entry, no entity missing a row"}
+               "clean": "no ghost module, no dead menu entry, no entity missing a row",
+               "files-missing": "the database names files that download/ does not hold",
+               "files-present": "every file the database names is in download/, or is known as lost"}
     try:
-        if not argv or argv[0] not in ("prefix", "leftovers"):
-            raise BadArgs("usage: landing_check.py prefix|leftovers …")
+        if not argv or argv[0] not in ("prefix", "leftovers", "downloads"):
+            raise BadArgs("usage: landing_check.py prefix|leftovers|downloads …")
         mode, rest, opts, i = argv[0], argv[1:], {}, 0
         allowed = {"prefix": ("--sql-cmd", "--config", "--old-prefix"),
                    "leftovers": ("--sql-cmd", "--prefix", "--shell-cmd", "--root", "--shop",
-                                 "--keep")}[mode]
+                                 "--keep"),
+                   "downloads": ("--sql-cmd", "--prefix", "--shell-cmd", "--root", "--keep")}[mode]
         while i < len(rest):
             if rest[i] not in allowed or i + 1 >= len(rest):
                 raise BadArgs("unexpected argument %s" % rest[i])
@@ -251,14 +314,17 @@ def main(argv):
         missing = [o for o in allowed if o not in ("--shop", "--keep") and not opts.get(o)]
         if missing:
             raise BadArgs("%s required" % ", ".join(missing))
+        keep = read_keep(opts["--keep"]) if opts.get("--keep") else {}
         try:
             if mode == "prefix":
                 status, out = check_prefix(opts["--sql-cmd"], opts["--config"],
                                            opts["--old-prefix"])
+            elif mode == "downloads":
+                status, out = check_downloads(opts["--sql-cmd"], opts["--prefix"],
+                                              opts["--shell-cmd"], opts["--root"], keep)
             else:
                 if not opts.get("--shop", "1").isdigit():
                     raise BadArgs("--shop takes a shop id")
-                keep = read_keep(opts["--keep"]) if opts.get("--keep") else {}
                 status, out = check_leftovers(opts["--sql-cmd"], opts["--prefix"],
                                               opts["--shell-cmd"], opts["--root"],
                                               int(opts.get("--shop", "1")), keep)
@@ -270,7 +336,7 @@ def main(argv):
     for line in out:
         print(line)
     print("STATUS: %s (%s)" % (status, reasons[status]))
-    return 0 if status in ("renamed", "clean") else 1
+    return 0 if status in ("renamed", "clean", "files-present") else 1
 
 
 if __name__ == "__main__":

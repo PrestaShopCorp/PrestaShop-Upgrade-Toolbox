@@ -16,6 +16,11 @@ The cases that matter are the RED ones:
   blocking the gate, and a --keep entry that is no longer a ghost cannot linger.
 * `test_empty_listing_is_not_clean` — a listing that failed must not read as "every module has
   its folder".
+* `test_missing_attachment_is_named` — a file missing on both sides, which no count can show.
+* `test_file_the_migration_lost_stays_red_next_to_a_kept_one` / `test_stale_keep_entry_blocks_files_present`
+  — a file already lost on the old shop is reported without blocking; it must not hide another.
+* `TestDownloads.test_unreadable_folder_is_not_present` and its neighbours — a run that read no
+  folder, or got no answer from the database, must not pass.
 
 Run: python3 test_landing_check.py
 """
@@ -111,7 +116,15 @@ class TestPrefix(Base):
         self.assertIn("STATUS: bad-args", out)
 
 
-class TestLeftovers(Base):
+class KeepBase(Base):
+    def keep_file(self, text):
+        path = os.path.join(self.tmp, "keep.tsv")
+        with open(path, "w") as fh:
+            fh.write(text)
+        return path
+
+
+class TestLeftovers(KeepBase):
     def base_answers(self, **override):
         pairs = {"ls -1": "ps_banner\\nps_checkout\\nps_mainmenu",
                  "SELECT name FROM ab12_module": "ps_banner\\nps_checkout\\nps_mainmenu",
@@ -124,12 +137,6 @@ class TestLeftovers(Base):
     def leftovers(self, *extra):
         return self.run_main("leftovers", "--sql-cmd", self.cmd, "--prefix", "ab12_",
                              "--shell-cmd", self.cmd, "--root", "/var/www/html", *extra)
-
-    def keep_file(self, text):
-        path = os.path.join(self.tmp, "awaited-modules.tsv")
-        with open(path, "w") as fh:
-            fh.write(text)
-        return path
 
     def test_long_list_says_it_was_cut(self):
         gone = "\\n".join("gone%02d" % i for i in range(60))
@@ -165,7 +172,7 @@ class TestLeftovers(Base):
         self.base_answers()
         rc, out = self.leftovers("--keep", self.keep_file("awaited_pay\n"))
         self.assertIn("STATUS: bad-args", out)
-        self.assertIn("a line is <module><TAB><reason>", out)
+        self.assertIn("a line is <name><TAB><reason>", out)
 
     def test_clean(self):
         self.base_answers()
@@ -200,6 +207,119 @@ class TestLeftovers(Base):
     def test_missing_table_is_an_error_not_zero(self):
         self.base_answers(**{"ab12_supplier_lang": "ERROR"})
         rc, out = self.leftovers()
+        self.assertIn("STATUS: probe-error", out)
+
+
+class TestDownloads(KeepBase):
+    LIST_ATTACHMENTS = "SELECT id_attachment, file, file_name FROM ab12_attachment"
+    LIST_PRODUCTS = "SELECT id_product, filename, display_filename FROM ab12_product_download"
+
+    def base_answers(self, **override):
+        pairs = {"ls -1": "index.php\\nabc1\\nabc2\\nfed9",
+                 "COUNT(*) FROM ab12_attachment": "2",
+                 "COUNT(*) FROM ab12_product_download": "1",
+                 self.LIST_ATTACHMENTS: "7\\tabc1\\tmanual.pdf\\n8\\tabc2\\tsafety sheet.pdf",
+                 self.LIST_PRODUCTS: "31\\tfed9\\tebook.epub"}
+        pairs.update(override)
+        self.answers(list(pairs.items()))
+
+    def downloads(self, *extra):
+        return self.run_main("downloads", "--sql-cmd", self.cmd, "--prefix", "ab12_",
+                             "--shell-cmd", self.cmd, "--root", "/var/www/html", *extra)
+
+    def test_present(self):
+        self.base_answers()
+        rc, out = self.downloads()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("ATTACHMENTS=2 MISSING=0", out)
+        self.assertIn("DIGITAL_PRODUCTS=1 MISSING=0", out)
+        self.assertIn("STATUS: files-present", out)
+
+    def test_missing_attachment_is_named(self):
+        self.base_answers(**{"ls -1": "index.php\\nabc1\\nfed9"})
+        rc, out = self.downloads()
+        self.assertEqual(rc, 1)
+        self.assertIn("ATTACHMENTS=2 MISSING=1", out)
+        self.assertIn("MISSING attachment 8: abc2 (safety sheet.pdf)", out)
+        self.assertIn("STATUS: files-missing", out)
+
+    def test_missing_digital_product_is_named(self):
+        self.base_answers(**{"ls -1": "index.php\\nabc1\\nabc2"})
+        rc, out = self.downloads()
+        self.assertEqual(rc, 1)
+        self.assertIn("MISSING file of product 31: fed9 (ebook.epub)", out)
+        self.assertIn("STATUS: files-missing", out)
+
+    def test_row_without_a_file_name_is_missing(self):
+        self.base_answers(**{self.LIST_PRODUCTS: "31\\t\\tebook.epub"})
+        rc, out = self.downloads()
+        self.assertIn("MISSING file of product 31: no file name in the row (ebook.epub)", out)
+        self.assertIn("STATUS: files-missing", out)
+
+    def test_every_missing_file_is_listed(self):
+        rows = "\\n".join("%d\\tgone%d\\tdoc%d.pdf" % (i, i, i) for i in range(1, 61))
+        self.base_answers(**{"COUNT(*) FROM ab12_attachment": "60", self.LIST_ATTACHMENTS: rows})
+        rc, out = self.downloads()
+        self.assertEqual(out.count("MISSING attachment"), 60)
+
+    def test_shop_without_any_reference(self):
+        self.base_answers(**{"ls -1": "index.php", "COUNT(*) FROM ab12_attachment": "0",
+                             "COUNT(*) FROM ab12_product_download": "0",
+                             self.LIST_ATTACHMENTS: "", self.LIST_PRODUCTS: ""})
+        rc, out = self.downloads()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("ATTACHMENTS=0 MISSING=0", out)
+
+    def test_unreadable_folder_is_not_present(self):
+        for listing in ("ERROR", ""):
+            self.base_answers(**{"ls -1": listing, "COUNT(*) FROM ab12_attachment": "0",
+                                 "COUNT(*) FROM ab12_product_download": "0",
+                                 self.LIST_ATTACHMENTS: "", self.LIST_PRODUCTS: ""})
+            rc, out = self.downloads()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("STATUS: probe-error", out)
+
+    def test_missing_table_is_an_error(self):
+        self.base_answers(**{"COUNT(*) FROM ab12_product_download": "ERROR"})
+        rc, out = self.downloads()
+        self.assertEqual(rc, 1)
+        self.assertIn("STATUS: probe-error", out)
+
+    def test_silent_client_is_not_an_empty_table(self):
+        # The client answers nothing, without an error: no reference was read.
+        self.base_answers(**{"COUNT(*) FROM ab12_attachment": "", self.LIST_ATTACHMENTS: ""})
+        rc, out = self.downloads()
+        self.assertEqual(rc, 1)
+        self.assertIn("STATUS: probe-error", out)
+
+    def test_file_lost_on_the_source_is_reported_and_does_not_block(self):
+        self.base_answers(**{"ls -1": "index.php\\nabc1\\nfed9"})
+        rc, out = self.downloads("--keep", self.keep_file("abc2\tlost on the old shop\n"))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("LOST_ON_SOURCE=1", out)
+        self.assertIn("KEPT attachment 8: abc2 (safety sheet.pdf) — lost on the old shop", out)
+        self.assertIn("STATUS: files-present", out)
+
+    def test_file_the_migration_lost_stays_red_next_to_a_kept_one(self):
+        self.base_answers(**{"ls -1": "index.php\\nabc1"})
+        rc, out = self.downloads("--keep", self.keep_file("abc2\tlost on the old shop\n"))
+        self.assertEqual(rc, 1)
+        self.assertIn("MISSING file of product 31: fed9", out)
+        self.assertNotIn("MISSING attachment 8", out)
+        self.assertIn("STATUS: files-missing", out)
+
+    def test_stale_keep_entry_blocks_files_present(self):
+        # abc2 is there again: left in the list, it would hide its next loss.
+        self.base_answers()
+        rc, out = self.downloads("--keep", self.keep_file("abc2\tlost on the old shop\n"))
+        self.assertEqual(rc, 1)
+        self.assertIn("STALE-KEEP abc2", out)
+        self.assertIn("STATUS: files-missing", out)
+
+    def test_list_shorter_than_the_count_is_an_error(self):
+        self.base_answers(**{"COUNT(*) FROM ab12_attachment": "3"})
+        rc, out = self.downloads()
+        self.assertEqual(rc, 1)
         self.assertIn("STATUS: probe-error", out)
 
 

@@ -191,7 +191,7 @@ served to visitors and lives only on disk:
 |---|---|---|
 | `img/p/` | **every product photograph** — originals as `<split id>/<id>.jpg`, derivatives as `<id>-<type>.jpg` | a catalogue of broken images; `<prefix>_image` rows all point at nothing |
 | `img/c/`, `img/m/`, `img/su/`, `img/st/` | category, brand, supplier, store images | the same, on the listing pages |
-| `download/` | the files of **digital products** already sold | customers cannot re-download what they paid for |
+| `download/` | the files of **digital products** already sold, and the **product attachments** (`<prefix>_attachment.file`): manuals, data sheets, safety sheets | customers cannot re-download what they paid for; a product page lists a document and its link fails |
 | `upload/` | files customers attached to customised products | orders lose their attachments |
 | `mails/` | mail templates the shop **overrode** | the target sends the vanilla wording, silently |
 | the **root of `img/`** | the shop's logo, the invoice and e-mail logos, the favicon, banners | a logo in 404 on every page — copying only the sub-directories misses them |
@@ -199,7 +199,7 @@ served to visitors and lives only on disk:
 | `modules/<module>/…` uploads | files a module stores in its own folder (custom icons of a reassurance block, uploaded banners) | the module installs clean on the target and shows nothing |
 | files a rewritten module keeps **outside the web root** | uploaded customer files, category images | the module works on the staging only |
 
-Two things to do, in this order:
+Three things to do, in this order:
 
 1. **Carry the originals**, then **regenerate every derivative** for the target version's image
    types. Regeneration presupposes the originals arrived — which is the check nobody runs.
@@ -207,6 +207,14 @@ Two things to do, in this order:
    totals their bytes; read it next to `product_images_rows` from `metrics/accounting.tsv` (one
    `<prefix>_image` row should have one original) and `image_types_hash` from `metrics/config.tsv`
    (originals × active types ≈ derivatives). Two counts that disagree is the finding.
+3. **Check `download/` against the rows that name its files**: `python3 scripts/landing_check.py
+   downloads --sql-cmd "<target client>" --prefix <p> --shell-cmd "<shell where the files are>"
+   --root <document root>` at `STATUS: files-present`. The counts of `files.tsv` compare two
+   folders: when the copy of the source already lacked a file, they agree. This one lists each
+   missing file. A file the old shop had is copied. A file **already lost on the old shop** is
+   reported to the merchant, not repaired: run the same command on the reference copy, confirm each
+   name against production's own `download/` (a listing, read only), and list it with its reason in
+   `--keep`. It stays printed and no longer blocks.
 
 ## 5. Replay steps the chain makes necessary
 

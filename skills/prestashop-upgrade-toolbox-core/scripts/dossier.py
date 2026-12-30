@@ -164,7 +164,7 @@ PASSING = {
     "containment_check.py": {"well-formed", "as-declared"},
     "check-password-lineage.py": {"ok"},
     "hop_check.py": {"migrated", "innodb"},
-    "landing_check.py": {"renamed", "clean"},
+    "landing_check.py": {"renamed", "clean", "files-present"},
     "state_diff.py": {"decided", "identical", "as-expected"},
     "capture-metrics.py": {"ok"},
     "capture-sets.py": {"ok"},
