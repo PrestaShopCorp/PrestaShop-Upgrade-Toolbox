@@ -130,6 +130,17 @@ class TestSmoke(Base):
                    "fine here.</p></body></html>\n")
         self.expect("ok", 0, *self.smoke(routes))
 
+    def test_text_served_as_html_entities_is_read_decoded(self):
+        # 🔴 Accented text served as entities: a plain-text needle must still be found, and above
+        # all a soft-404 wording must still be caught — on the raw body it never was.
+        routes = self.write("entities.tsv", "/account\t200\tPrénom\n"
+                            "/gone\t200,404\t\tpas été trouvée\n")
+        self.write("routes.world", "/account|200|<label>Pr&eacute;nom</label>\n"
+                   "/gone|200|<h1>Cette page n&#039;a pas &#233;t&eacute; trouv&eacute;e</h1>\n")
+        out = self.expect("failures", 1, *self.smoke(routes))
+        self.assertNotIn("lacks", out)
+        self.assertIn("SOFT 404", out)
+
     def test_text_floor_reads_visible_text_only(self):
         # The empty middle column must stay a column: "40" is a floor, not a body needle.
         routes = self.write("floor.tsv", "/thin\t200\t\t\t40\n")
