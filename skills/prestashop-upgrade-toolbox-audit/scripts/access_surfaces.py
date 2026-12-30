@@ -38,8 +38,10 @@ Usage:
                      [--families <tsv>] [--skip <regex>]… [--inventory <tsv>]
                      [--min-hits <n>] [--min-days <n>] [--include-errors]
 
-  --log            an access log in combined or common format; .gz is read directly. A directory
-                   reads every file in it — a rotated log of several weeks, in one argument
+  --log            an access log in combined or common format, or Apache's vhost_combined (the
+                   same line after a `vhost:port ` prefix, the Debian/Ubuntu default for virtual
+                   hosts); .gz is read directly. A directory reads every file in it — a rotated log
+                   of several weeks, in one argument
   --min-log-days   the logs must span at least this many distinct days (default 7): a surface
                    called once a week cannot show up in a day of logs, and an empty window is not
                    a clean one
@@ -54,9 +56,11 @@ Usage:
 
 STATUS values:
     bad-args              — missing argument, unreadable file, malformed inventory line
-    no-coverage           — no log line could be read, or the logs span fewer days than
-                            --min-log-days: nothing was measured, or too little
-    bad-format            — more than a fifth of the log lines are not in combined/common format
+    no-coverage           — the logs hold no line, or span fewer days than --min-log-days:
+                            nothing was measured, or too little
+    bad-format            — more than a fifth of the log lines are in none of the formats above,
+                            and always when not one line could be read: the cause is then the
+                            format, not the window
     uninventoried         — at least one surface matches no inventory line (listed, with a skeleton)
     incomplete-inventory  — an inventory line has an empty column or an unknown fate
     unseen-inventory      — a surface to keep or replace never appears in the logs or crontabs
@@ -72,7 +76,8 @@ import sys
 import urllib.parse
 
 LOG_LINE = re.compile(
-    r'^(?P<ip>\S+) \S+ \S+ \[(?P<day>[^:\]]+)[^\]]*\] "(?P<method>[A-Z]+) (?P<target>\S+)[^"]*" '
+    r'^(?:\S+:\d+ )?'  # vhost_combined: `vhost:port ` before the combined line
+    r'(?P<ip>\S+) \S+ \S+ \[(?P<day>[^:\]]+)[^\]]*\] "(?P<method>[A-Z]+) (?P<target>\S+)[^"]*" '
     r'(?P<status>\d{3}) \S+(?: "[^"]*" "(?P<ua>[^"]*)")?')
 STATIC = re.compile(r"\.(css|js|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|eot|otf|mp4|webm"
                     r"|mp3|pdf)$", re.I)
@@ -190,7 +195,7 @@ def verdict(parsed, unparsed, surfaces, inventory, min_hits, min_days, had_logs,
     if had_logs:
         out.append("LOG_LINES=%d UNPARSED=%d LOG_DAYS=%d" % (parsed, unparsed, log_days))
         if parsed == 0:
-            return "no-coverage", out
+            return ("bad-format" if unparsed else "no-coverage"), out
         if unparsed * 5 > parsed + unparsed:
             return "bad-format", out
         if log_days < min_log_days:
@@ -330,7 +335,8 @@ def main(argv):
         print(line)
     reasons = {
         "no-coverage": "nothing was read",
-        "bad-format": "the logs are not in combined/common format — nothing they say can be trusted",
+        "bad-format": "the logs are not in combined, common or vhost_combined format — nothing they "
+                      "say can be trusted",
         "uninventoried": "third parties call surfaces nobody owns — complete the inventory",
         "incomplete-inventory": "an inventory line misses its owner, fate or check",
         "unseen-inventory": "a surface to keep was never seen — widen the log window or ask its caller",
