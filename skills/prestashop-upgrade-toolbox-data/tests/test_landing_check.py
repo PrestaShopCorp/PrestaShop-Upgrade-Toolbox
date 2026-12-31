@@ -11,6 +11,9 @@ The cases that matter are the RED ones:
 * `test_supplier_without_translation` — the entity that made a real target answer 500.
 * `test_empty_listing_is_not_clean` — a listing that failed must not read as "every module has
   its folder".
+* `test_missing_attachment_is_named` — a file missing on both sides, which no count can show.
+* `TestDownloads.test_unreadable_folder_is_not_present` and its neighbours — a run that read no
+  folder, or got no answer from the database, must not pass.
 
 Run: python3 test_landing_check.py
 """
@@ -153,6 +156,95 @@ class TestLeftovers(Base):
     def test_missing_table_is_an_error_not_zero(self):
         self.base_answers(**{"ab12_supplier_lang": "ERROR"})
         rc, out = self.leftovers()
+        self.assertIn("STATUS: probe-error", out)
+
+
+class TestDownloads(Base):
+    LIST_ATTACHMENTS = "SELECT id_attachment, file, file_name FROM ab12_attachment"
+    LIST_PRODUCTS = "SELECT id_product, filename, display_filename FROM ab12_product_download"
+
+    def base_answers(self, **override):
+        pairs = {"ls -1": "index.php\\nabc1\\nabc2\\nfed9",
+                 "COUNT(*) FROM ab12_attachment": "2",
+                 "COUNT(*) FROM ab12_product_download": "1",
+                 self.LIST_ATTACHMENTS: "7\\tabc1\\tmanual.pdf\\n8\\tabc2\\tsafety sheet.pdf",
+                 self.LIST_PRODUCTS: "31\\tfed9\\tebook.epub"}
+        pairs.update(override)
+        self.answers(list(pairs.items()))
+
+    def downloads(self):
+        return self.run_main("downloads", "--sql-cmd", self.cmd, "--prefix", "ab12_",
+                             "--shell-cmd", self.cmd, "--root", "/var/www/html")
+
+    def test_present(self):
+        self.base_answers()
+        rc, out = self.downloads()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("ATTACHMENTS=2 MISSING=0", out)
+        self.assertIn("DIGITAL_PRODUCTS=1 MISSING=0", out)
+        self.assertIn("STATUS: files-present", out)
+
+    def test_missing_attachment_is_named(self):
+        self.base_answers(**{"ls -1": "index.php\\nabc1\\nfed9"})
+        rc, out = self.downloads()
+        self.assertEqual(rc, 1)
+        self.assertIn("ATTACHMENTS=2 MISSING=1", out)
+        self.assertIn("MISSING attachment 8: abc2 (safety sheet.pdf)", out)
+        self.assertIn("STATUS: files-missing", out)
+
+    def test_missing_digital_product_is_named(self):
+        self.base_answers(**{"ls -1": "index.php\\nabc1\\nabc2"})
+        rc, out = self.downloads()
+        self.assertEqual(rc, 1)
+        self.assertIn("MISSING file of product 31: fed9 (ebook.epub)", out)
+        self.assertIn("STATUS: files-missing", out)
+
+    def test_row_without_a_file_name_is_missing(self):
+        self.base_answers(**{self.LIST_PRODUCTS: "31\\t\\tebook.epub"})
+        rc, out = self.downloads()
+        self.assertIn("MISSING file of product 31: no file name in the row (ebook.epub)", out)
+        self.assertIn("STATUS: files-missing", out)
+
+    def test_every_missing_file_is_listed(self):
+        rows = "\\n".join("%d\\tgone%d\\tdoc%d.pdf" % (i, i, i) for i in range(1, 61))
+        self.base_answers(**{"COUNT(*) FROM ab12_attachment": "60", self.LIST_ATTACHMENTS: rows})
+        rc, out = self.downloads()
+        self.assertEqual(out.count("MISSING attachment"), 60)
+
+    def test_shop_without_any_reference(self):
+        self.base_answers(**{"ls -1": "index.php", "COUNT(*) FROM ab12_attachment": "0",
+                             "COUNT(*) FROM ab12_product_download": "0",
+                             self.LIST_ATTACHMENTS: "", self.LIST_PRODUCTS: ""})
+        rc, out = self.downloads()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("ATTACHMENTS=0 MISSING=0", out)
+
+    def test_unreadable_folder_is_not_present(self):
+        for listing in ("ERROR", ""):
+            self.base_answers(**{"ls -1": listing, "COUNT(*) FROM ab12_attachment": "0",
+                                 "COUNT(*) FROM ab12_product_download": "0",
+                                 self.LIST_ATTACHMENTS: "", self.LIST_PRODUCTS: ""})
+            rc, out = self.downloads()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("STATUS: probe-error", out)
+
+    def test_missing_table_is_an_error(self):
+        self.base_answers(**{"COUNT(*) FROM ab12_product_download": "ERROR"})
+        rc, out = self.downloads()
+        self.assertEqual(rc, 1)
+        self.assertIn("STATUS: probe-error", out)
+
+    def test_silent_client_is_not_an_empty_table(self):
+        # The client answers nothing, without an error: no reference was read.
+        self.base_answers(**{"COUNT(*) FROM ab12_attachment": "", self.LIST_ATTACHMENTS: ""})
+        rc, out = self.downloads()
+        self.assertEqual(rc, 1)
+        self.assertIn("STATUS: probe-error", out)
+
+    def test_list_shorter_than_the_count_is_an_error(self):
+        self.base_answers(**{"COUNT(*) FROM ab12_attachment": "3"})
+        rc, out = self.downloads()
+        self.assertEqual(rc, 1)
         self.assertIn("STATUS: probe-error", out)
 
 
