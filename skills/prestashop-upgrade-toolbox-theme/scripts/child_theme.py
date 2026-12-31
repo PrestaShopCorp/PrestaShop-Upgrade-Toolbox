@@ -41,7 +41,9 @@ Usage:
   --dir      the theme's source folder; its last component is the theme's name ([a-z0-9_-])
   --allow    hosts an absolute URL may name (a CDN of fonts the merchant decided to keep…)
   --root     the shop's document root as the shell or PHP sees it
-  --php-cmd  runs PHP where the shop is (php, or docker exec -i -u www-data <app> php)
+  --php-cmd  runs PHP where the shop is (php, or docker exec -i -u www-data <app> php). It must
+             pass standard input on to PHP: enable's fallback is sent that way, and docker exec
+             without -i drops it.
   Commands are split like a shell command line (quotes respected), never run through a shell.
 
 STATUS values:
@@ -328,6 +330,9 @@ def enable(opts):
     code = FALLBACK.replace("getenv('MT_ROOT')", repr(root.rstrip("/"))).replace(
         "getenv('MT_THEME')", repr(name))
     rc, out = run(cmd, code.encode("utf-8"))
+    if not out.strip():
+        raise Stop("failed", "the ThemeManager fallback printed nothing: does --php-cmd pass "
+                             "standard input on to PHP? docker exec needs -i")
     print(out.rstrip()[-1500:])
     if "ENABLED" not in out.split():
         raise Stop("failed", "the ThemeManager fallback did not enable %s either" % name)

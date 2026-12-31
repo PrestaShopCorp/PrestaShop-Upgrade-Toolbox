@@ -29,6 +29,7 @@ if "error" in page:
     raise SystemExit(0)
 value = {"measures": page.get("measures", {}), "identity": page.get("identity", {})}
 print(json.dumps({"status": page.get("status", 200), "value": value,
+                  "images_not_loaded": page.get("not_loaded", 0),
                   "png": base64.b64encode(("PNG " + width).encode()).decode()}))
 ''' % sys.executable
 
@@ -115,6 +116,18 @@ class Capture(Base):
         code, text = self.capture(os.path.join(self.tmp, "ref"))
         self.assertIn("only 40 characters", text)
         self.assertIn("STATUS: incomplete", text)
+
+    def test_a_page_shot_before_its_images_loaded_is_not_a_capture(self):
+        self.page("http://old.test/")
+        self.page("http://old.test/1-shirt.html", not_loaded=6)
+        out = os.path.join(self.tmp, "ref")
+        code, text = self.capture(out)
+        self.assertEqual(code, 1, text)
+        self.assertIn("6 image(s) still loading", text)
+        self.assertIn("STATUS: incomplete", text)
+        measures = json.loads(slurp(os.path.join(out, "measures.json")))
+        self.assertEqual(measures["pages"]["product/desktop"]["images_not_loaded"], 6)
+        self.assertFalse(measures["pages"]["product/desktop"]["ok"])
 
     def test_a_page_that_did_not_load_is_not_a_capture(self):
         self.page("http://old.test/")
