@@ -59,7 +59,8 @@ Remove the first two with their dependent rows (hook attachments, per-shop rows,
 accesses), and fill or remove the third with a written decision per entity type. **A module kept
 but not yet available for the target** (its vendor's version is awaited) is a ghost too: keep its
 rows and tables until the modules step installs it, and only then remove what is left — removing
-it here loses its data. Write down the id of every module row the clean-up removes: a day-J data
+it here loses its data. List it in `--keep` with its reason, so the leftovers count does not
+push its removal. Write down the id of every module row the clean-up removes: a day-J data
 script of a rewritten module may need the old module's id after its row is gone.
 **A back-office account created for acceptance disappears with every import**: recreate it by a
 script after each transplant, and remove it before the cutover. It is a replay
@@ -210,7 +211,10 @@ Three things to do, in this order:
    downloads --sql-cmd "<target client>" --prefix <p> --shell-cmd "<shell where the files are>"
    --root <document root>` at `STATUS: files-present`. The counts of `files.tsv` compare two
    folders: when the copy of the source already lacked a file, they agree. This one lists each
-   missing file.
+   missing file. A file the old shop had is copied. A file **already lost on the old shop** is
+   reported to the merchant, not repaired: run the same command on the reference copy, confirm each
+   name against production's own `download/` (a listing, read only), and list it with its reason in
+   `--keep`. It stays printed and no longer blocks.
 
 ## 5. Replay steps the chain makes necessary
 

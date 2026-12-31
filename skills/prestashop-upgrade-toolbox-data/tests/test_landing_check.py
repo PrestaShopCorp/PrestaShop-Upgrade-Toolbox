@@ -9,9 +9,16 @@ The cases that matter are the RED ones:
   table of the shorter one.
 * `test_ghost_module_and_dead_tab` — a module row with no folder, a menu entry of a removed module.
 * `test_supplier_without_translation` — the entity that made a real target answer 500.
+* `test_long_list_says_it_was_cut` — 60 ghosts printed as 50 names with nothing to say 10 were
+  missing.
+* `test_kept_module_does_not_block_clean` / `test_stale_keep_entry_blocks_clean` — a module
+  awaiting its vendor's version keeps its rows (removing them loses its upgrade path) without
+  blocking the gate, and a --keep entry that is no longer a ghost cannot linger.
 * `test_empty_listing_is_not_clean` — a listing that failed must not read as "every module has
   its folder".
 * `test_missing_attachment_is_named` — a file missing on both sides, which no count can show.
+* `test_file_the_migration_lost_stays_red_next_to_a_kept_one` / `test_stale_keep_entry_blocks_files_present`
+  — a file already lost on the old shop is reported without blocking; it must not hide another.
 * `TestDownloads.test_unreadable_folder_is_not_present` and its neighbours — a run that read no
   folder, or got no answer from the database, must not pass.
 
@@ -109,7 +116,15 @@ class TestPrefix(Base):
         self.assertIn("STATUS: bad-args", out)
 
 
-class TestLeftovers(Base):
+class KeepBase(Base):
+    def keep_file(self, text):
+        path = os.path.join(self.tmp, "keep.tsv")
+        with open(path, "w") as fh:
+            fh.write(text)
+        return path
+
+
+class TestLeftovers(KeepBase):
     def base_answers(self, **override):
         pairs = {"ls -1": "ps_banner\\nps_checkout\\nps_mainmenu",
                  "SELECT name FROM ab12_module": "ps_banner\\nps_checkout\\nps_mainmenu",
@@ -119,9 +134,45 @@ class TestLeftovers(Base):
         # Every other count answers 0.
         self.answers(list(pairs.items()) + [("SELECT COUNT(*)", "0")])
 
-    def leftovers(self):
+    def leftovers(self, *extra):
         return self.run_main("leftovers", "--sql-cmd", self.cmd, "--prefix", "ab12_",
-                             "--shell-cmd", self.cmd, "--root", "/var/www/html")
+                             "--shell-cmd", self.cmd, "--root", "/var/www/html", *extra)
+
+    def test_long_list_says_it_was_cut(self):
+        gone = "\\n".join("gone%02d" % i for i in range(60))
+        self.base_answers(**{"SELECT name FROM ab12_module":
+                             "ps_banner\\nps_checkout\\nps_mainmenu\\n" + gone})
+        rc, out = self.leftovers()
+        self.assertIn("GHOST_MODULES=60", out)
+        self.assertEqual(out.count("  GHOST "), 50)
+        self.assertIn("GHOST_TRUNCATED=10", out)
+
+    def test_kept_module_does_not_block_clean(self):
+        self.base_answers(**{"SELECT name FROM ab12_module":
+                             "ps_banner\\nps_checkout\\nps_mainmenu\\nawaited_pay",
+                             "FROM ab12_tab": "ps_mainmenu\\nawaited_pay"})
+        rc, out = self.leftovers()
+        self.assertIn("STATUS: leftovers", out)
+        keep = self.keep_file("# kept for step 02\nawaited_pay\tvendor's 9.x version awaited\n")
+        rc, out = self.leftovers("--keep", keep)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("KEPT_FOR_MODULES=1", out)
+        self.assertIn("GHOST_MODULES=0", out)
+        self.assertIn("STATUS: clean", out)
+
+    def test_stale_keep_entry_blocks_clean(self):
+        self.base_answers()
+        keep = self.keep_file("ps_checkout\tawaited\n")
+        rc, out = self.leftovers("--keep", keep)
+        self.assertEqual(rc, 1)
+        self.assertIn("STALE-KEEP ps_checkout", out)
+        self.assertIn("STATUS: leftovers", out)
+
+    def test_keep_line_without_reason_is_refused(self):
+        self.base_answers()
+        rc, out = self.leftovers("--keep", self.keep_file("awaited_pay\n"))
+        self.assertIn("STATUS: bad-args", out)
+        self.assertIn("a line is <name><TAB><reason>", out)
 
     def test_clean(self):
         self.base_answers()
@@ -159,7 +210,7 @@ class TestLeftovers(Base):
         self.assertIn("STATUS: probe-error", out)
 
 
-class TestDownloads(Base):
+class TestDownloads(KeepBase):
     LIST_ATTACHMENTS = "SELECT id_attachment, file, file_name FROM ab12_attachment"
     LIST_PRODUCTS = "SELECT id_product, filename, display_filename FROM ab12_product_download"
 
@@ -172,9 +223,9 @@ class TestDownloads(Base):
         pairs.update(override)
         self.answers(list(pairs.items()))
 
-    def downloads(self):
+    def downloads(self, *extra):
         return self.run_main("downloads", "--sql-cmd", self.cmd, "--prefix", "ab12_",
-                             "--shell-cmd", self.cmd, "--root", "/var/www/html")
+                             "--shell-cmd", self.cmd, "--root", "/var/www/html", *extra)
 
     def test_present(self):
         self.base_answers()
@@ -240,6 +291,30 @@ class TestDownloads(Base):
         rc, out = self.downloads()
         self.assertEqual(rc, 1)
         self.assertIn("STATUS: probe-error", out)
+
+    def test_file_lost_on_the_source_is_reported_and_does_not_block(self):
+        self.base_answers(**{"ls -1": "index.php\\nabc1\\nfed9"})
+        rc, out = self.downloads("--keep", self.keep_file("abc2\tlost on the old shop\n"))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("LOST_ON_SOURCE=1", out)
+        self.assertIn("KEPT attachment 8: abc2 (safety sheet.pdf) — lost on the old shop", out)
+        self.assertIn("STATUS: files-present", out)
+
+    def test_file_the_migration_lost_stays_red_next_to_a_kept_one(self):
+        self.base_answers(**{"ls -1": "index.php\\nabc1"})
+        rc, out = self.downloads("--keep", self.keep_file("abc2\tlost on the old shop\n"))
+        self.assertEqual(rc, 1)
+        self.assertIn("MISSING file of product 31: fed9", out)
+        self.assertNotIn("MISSING attachment 8", out)
+        self.assertIn("STATUS: files-missing", out)
+
+    def test_stale_keep_entry_blocks_files_present(self):
+        # abc2 is there again: left in the list, it would hide its next loss.
+        self.base_answers()
+        rc, out = self.downloads("--keep", self.keep_file("abc2\tlost on the old shop\n"))
+        self.assertEqual(rc, 1)
+        self.assertIn("STALE-KEEP abc2", out)
+        self.assertIn("STATUS: files-missing", out)
 
     def test_list_shorter_than_the_count_is_an_error(self):
         self.base_answers(**{"COUNT(*) FROM ab12_attachment": "3"})
