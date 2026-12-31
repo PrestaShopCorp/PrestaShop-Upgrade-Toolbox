@@ -36,8 +36,8 @@ Three things then go wrong without a sound:
              A file already lost on the old shop is reported, not repaired: list it in --keep, with
              the reason. It stays printed (KEPT) and does not block `files-present`; an entry whose
              file is back, or that no row names, blocks it until it is removed from the file.
-  Lists are cut at 50 names, but for the files missing from download/; a <LIST>_TRUNCATED=<n> line
-  says how many were not printed.
+  Lists are cut at 50 names, and a <LIST>_TRUNCATED=<n> line says how many were not printed; the
+  files missing from download/ are listed in full.
 
 Usage:
   landing_check.py prefix    --sql-cmd <cmd> --config <parameters.php> --old-prefix <p>
@@ -166,11 +166,11 @@ def check_prefix(sql_cmd, config, old):
 LIST_CAP = 50
 
 
-def listed(name, items, fmt):
-    """The first LIST_CAP lines of a list, and a <name>_TRUNCATED line when it was cut."""
+def listed(tag, items, fmt):
+    """The first LIST_CAP lines of a list, and a <tag>_TRUNCATED line when it was cut."""
     out = [fmt % x for x in items[:LIST_CAP]]
     if len(items) > LIST_CAP:
-        out.append("%s_TRUNCATED=%d" % (name, len(items) - LIST_CAP))
+        out.append("%s_TRUNCATED=%d" % (tag, len(items) - LIST_CAP))
     return out
 
 
