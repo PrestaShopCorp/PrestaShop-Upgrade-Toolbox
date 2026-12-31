@@ -224,8 +224,9 @@ class OverrideSharedStatements(unittest.TestCase):
     """EXTEND / REPLACE on the statements shared with the core method. Every test below failed on
     the length rule (EXTEND = calls parent:: and shorter than 60 % of the core method), except
     `test_full_copy_with_parent_stays_replace`, `test_guard_repeating_the_core_arguments_is_replace`,
-    `test_parent_in_one_branch_sharing_nothing_stays_extend` and the three tests on early returns
-    that stay EXTEND, which pin what the new rule must not change."""
+    `test_parent_in_one_branch_sharing_nothing_stays_extend`, the three tests on early returns
+    that stay EXTEND and `test_a_closed_block_still_ends_the_branch`, which pin what the new rule
+    must not change."""
 
     def map(self, core_rel, core, ovr_rel, ovr, core_in_shop=False):
         self.assertTrue(PHP, "no PHP CLI found: set PHP=/path/to/php (this test does not skip)")
@@ -450,6 +451,107 @@ class OverrideSharedStatements(unittest.TestCase):
     }
 """)
         self.assertEqual(methods, {"total": "EXTEND"})
+
+    def test_plain_returns_are_not_a_copy(self):
+        # A guard that returns `false`, then calls parent::, on a core method that also has
+        # `return false;` (and the same for the other plain returns): nothing is copied.
+        for ret in ("return;", "return false;", "return TRUE;", "return null;"):
+            core = """<?php
+class BasketCore
+{
+    public function check($id)
+    {
+        if (!$id) {
+            %s
+        }
+        $this->load($id);
+        $this->touch();
+        return $this->valid;
+    }
+}
+""" % ret
+            ovr = """<?php
+class Basket extends BasketCore
+{
+    public function check($id)
+    {
+        if ($this->locked) {
+            %s
+        }
+        return parent::check($id);
+    }
+}
+""" % ret
+            with self.subTest(ret):
+                methods, _, _ = self.map("classes/Basket.php", core, "override/classes/Basket.php", ovr)
+                self.assertEqual(methods, {"check": "EXTEND"})
+
+    def test_a_brace_inside_a_condition_does_not_end_the_branch(self):
+        # 🔴 The `}` of a closure or of "{$x}" is not the end of a statement: what follows is still
+        # the branch, and the other path is a partial copy.
+        for cond in ("if ($this->any(function ($l) { return $l['free']; })) { return parent::total($withTax); }",
+                     "if ($this->mode == \"{$this->free}\") return parent::total($withTax);",
+                     "if ($this->mode == \"${mode}\") return parent::total($withTax);",
+                     "if ($withTax) $this->label = \"{$this->free}\" . parent::total($withTax);",
+                     "if ($withTax) $this->label = new class { public $a; } . parent::total($withTax);"):
+            with self.subTest(cond):
+                methods, _, _ = self.basket("""
+    {
+        %s
+        $sum = 0;
+        foreach ($this->lines as $line) {
+            $sum += $line['price'] * $line['qty'] * 1.2;
+        }
+        return $sum;
+    }
+""" % cond)
+                self.assertEqual(methods, {"total": "REPLACE"})
+
+    def test_a_closed_block_still_ends_the_branch(self):
+        # The counterpart: after the `}` of a real block, parent:: is on every path again.
+        methods, _, _ = self.basket("""
+    {
+        if ($this->mode == "{$this->free}") {
+            $this->names = array_map(function ($l) { return $l['name']; }, $this->lines);
+        }
+        $sum = parent::total($withTax);
+        $this->log($sum);
+        return $sum;
+    }
+""")
+        self.assertEqual(methods, {"total": "EXTEND"})
+
+    def test_a_property_named_parent_is_not_a_parent_call(self):
+        # 🔴 `$c->parent` reads a property: this method never calls the core.
+        for read in ("$this->log($this->parent);", "$this->log($this->parent->id);", "$this->log(self::parent);"):
+            with self.subTest(read):
+                methods, _, _ = self.basket("""
+    {
+        %s
+        $sum = 0;
+        foreach ($this->lines as $line) {
+            $sum += $line['price'] * $line['qty'] * 1.2;
+        }
+        return $sum;
+    }
+""" % read)
+                self.assertEqual(methods, {"total": "REPLACE"})
+
+    def test_a_property_named_parent_does_not_cover_an_early_return(self):
+        methods, _, _ = self.basket("""
+    {
+        if ($withTax) {
+            $this->log($this->parent);
+            $sum = 0;
+            foreach ($this->lines as $line) {
+                $sum += $line['price'] * $line['qty'] * 1.2;
+            }
+            return $sum;
+        }
+        return parent :: total($withTax);
+    }
+""")
+        self.assertEqual(methods, {"total": "REPLACE"})
 
     def test_constructor_that_adds_a_field_then_calls_parent_is_extend(self):
         # Real shape: the core constructor sets a default then calls its own parent; the override
