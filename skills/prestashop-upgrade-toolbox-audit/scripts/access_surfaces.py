@@ -31,6 +31,19 @@ Endpoint key: the path, with purely numeric segments folded to {n}, followed by 
 sorted order — and, for the keys that select code (fc, module, controller), their value too, since
 `index.php?fc=module&module=x&controller=y` is a different endpoint for every x and y.
 
+Redirect-only endpoints: an endpoint answered only in 3xx is keyed `redirect <endpoint>` instead of
+`http <endpoint>`. Some shops answer unknown paths with a redirect to the home page instead of a
+404, and every scanner probe then reads as a surface; the separate key lets one inventory line
+(`redirect *`, drop, with the reason) cover those probes without covering any endpoint that
+answered 2xx even once. A redirect a third party follows is still a surface — an old feed URL sent
+to the new one must exist on the target too — so an endpoint under `redirect` that looks like a
+real caller (regular days, no scanner user agent) gets its own line. The log does not say where a
+redirect points: read it before deciding.
+A module's front controller (`/module/<name>/<controller>`, `fc=module`) keeps its `http` key even
+when every answer was a redirect: a payment validation answers by redirecting to the order
+confirmation, and `redirect *` would drop it with the probes without a word. A script called
+directly under /modules/ does not: scanners probe that folder, so read those lines yourself.
+
 Privacy: client IP addresses are counted, never printed.
 
 Usage:
@@ -51,7 +64,8 @@ Usage:
   --skip           extra regex of paths to ignore (repeatable) — say why in your notes
   --inventory      TSV: <surface glob> <TAB> <owner> <TAB> <keep|replace|drop> <TAB> <check after
                    the cutover, or the reason for dropping>. Globs are fnmatch patterns on the
-                   surface key printed by this script (`http /feed/*`, `cron *export.php*`).
+                   surface key printed by this script (`http /feed/*`, `redirect *`,
+                   `cron *export.php*`).
   --min-hits, --min-days  thresholds under which an endpoint is noise (defaults 2 and 2)
 
 STATUS values:
@@ -82,6 +96,10 @@ LOG_LINE = re.compile(
 STATIC = re.compile(r"\.(css|js|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|eot|otf|mp4|webm"
                     r"|mp3|pdf)$", re.I)
 CODE_KEYS = ("fc", "module", "controller")
+# A module's front controller, matched on a full surface key ("http /fr/module/pay/validation?..." or
+# "http /index.php?...&fc=module&..."): friendly URL (any prefix: the "http " of the key, a language,
+# a subfolder) or not.
+MODULE_FRONT = re.compile(r"^[^?]*/module/[^/?]+/[^/?]+|\?(?:.*&)?fc=module(?:&|$)")
 FATES = ("keep", "replace", "drop")
 LIST_CAP = 60
 
@@ -186,6 +204,10 @@ def scan(log_lines, cron_entries, page_rx, skip_rx, include_errors, days=None):
         s = surfaces.setdefault(key, {"hits": 0, "days": set(), "ips": set(), "statuses": set(),
                                       "ua": {}, "cron": True})
         s["hits"] += 1
+    # A list, not a generator: `surfaces` is changed inside the loop.
+    for key in [k for k, s in surfaces.items() if k.startswith("http ") and s["statuses"]
+                and all(300 <= x < 400 for x in s["statuses"]) and not MODULE_FRONT.search(k)]:
+        surfaces["redirect " + key[len("http "):]] = surfaces.pop(key)
     return parsed, unparsed, surfaces
 
 
@@ -206,8 +228,9 @@ def verdict(parsed, unparsed, surfaces, inventory, min_hits, min_days, had_logs,
         return "no-coverage", out
     kept = {k: s for k, s in surfaces.items()
             if s.get("cron") or (s["hits"] >= min_hits and len(s["days"]) >= min_days)}
-    out.append("SURFACES=%d (http=%d cron=%d) BELOW_THRESHOLD=%d"
+    out.append("SURFACES=%d (http=%d redirect=%d cron=%d) BELOW_THRESHOLD=%d"
                % (len(kept), sum(1 for k in kept if k.startswith("http ")),
+                  sum(1 for k in kept if k.startswith("redirect ")),
                   sum(1 for k in kept if k.startswith("cron ")), len(surfaces) - len(kept)))
     for key in sorted(kept):
         s = kept[key]
