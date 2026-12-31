@@ -31,10 +31,12 @@ EXTEND or REPLACE is decided on the statements the override's method shares with
 not on its length: a wrapper can be long (it calls the parent, then reworks the result at length)
 and a partial copy can be short. A method that calls parent:: is EXTEND only when
   * fewer than 30 % of the core method's statements are found in it, in order (core_shared_pct in
-    --methods-out; lone braces and the statements that call parent:: are not counted), and
+    --methods-out; lone braces, the statements that call parent::, and a bare return or a return
+    of true, false or null are not counted), and
   * parent:: is called outside any branch (if, else, a loop, switch, catch) — or, if it is called
     only inside a branch, when no statement of the core is found in it at all: the other paths then
-    run the override's own code, while a partial copy there would drift with the core.
+    run the override's own code, while a partial copy there would drift with the core. A path that
+    returns before the parent:: call, without having called parent:: itself, counts the same way.
 Why 30 %: the wrappers met in practice repeat at most the core's reading of its arguments and its
 return; and the two errors do not cost the same. A wrapper read as REPLACE costs a reading; a
 partial copy read as EXTEND drifts silently when the core changes. So the threshold is low, and a
@@ -67,6 +69,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SPLIT = re.compile(r"(?<=[;{}])")
+PLAIN_RETURN = re.compile(r"return(true|false|null)?;", re.I)   # bodies come without their spaces
 SHARED_MAX = 0.3   # see "Method status" in the help
 
 
@@ -91,9 +94,11 @@ def core_shared(core, body):
     lone braces, which every method has and which alone would make a short method read as a copy;
     and statements that call parent::, which in the override are the call to the core method, not
     a copy of it (the core's own `parent::__construct($id);` reads the same and means another
-    method)."""
+    method); and a bare `return;` or a return of true, false or null, common in guards and in the
+    core alike: sharing one says nothing about a copy."""
     def kept(stmts_):
-        return [s for s in stmts_ if s not in ("{", "}") and "parent::" not in s.lower()]
+        return [s for s in stmts_ if s not in ("{", "}") and "parent::" not in s.lower()
+                and not PLAIN_RETURN.fullmatch(s)]
     c, b = kept(core), kept(body)
     if not c:
         return 0.0
