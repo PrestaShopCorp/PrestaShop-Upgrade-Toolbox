@@ -330,10 +330,10 @@ def enable(opts):
     code = FALLBACK.replace("getenv('MT_ROOT')", repr(root.rstrip("/"))).replace(
         "getenv('MT_THEME')", repr(name))
     rc, out = run(cmd, code.encode("utf-8"))
-    print(out.rstrip()[-1500:])
     if not out.strip():
         raise Stop("failed", "the ThemeManager fallback printed nothing: does --php-cmd pass "
                              "standard input on to PHP? docker exec needs -i")
+    print(out.rstrip()[-1500:])
     if "ENABLED" not in out.split():
         raise Stop("failed", "the ThemeManager fallback did not enable %s either" % name)
     print("ENABLED_BY=theme-manager (the console hit the language-context gap)")

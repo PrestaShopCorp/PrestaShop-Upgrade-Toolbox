@@ -54,20 +54,26 @@ BUNDLES = (("com.google.Chrome", "Google Chrome"), ("org.chromium.Chromium", "Ch
 # instant whatever the theme says: under `scroll-behavior: smooth` the page has not moved yet when
 # its images are read. An image outside the viewport sideways (a carousel) never loads by scrolling
 # down and is not in the shot: it is neither awaited nor counted.
+# The budget is global on purpose: SETTLE_WAIT_MS bounds the whole page, STEP_WAIT_MS one step. A
+# slow image early on can use up the budget, and the later steps are then not awaited — the
+# not_loaded count reports what is still loading at the end, so a page cut short is never read as
+# complete; a per-step budget alone would let a long page take minutes.
 STEP_WAIT_MS, SETTLE_WAIT_MS = 3000, 15000
 SETTLE = """(async () => {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const end = Date.now() + %d;
   const h = Math.min(document.documentElement.scrollHeight, 24000);
   const rendered = i => i.getClientRects().length > 0 && (i.currentSrc || i.src);
-  const loading = top => [...document.images].filter(i => rendered(i) && !i.complete && top(i));
+  const pending = i => rendered(i) && !i.complete;
+  const loading = top => [...document.images].filter(i => pending(i) && top(i));
+  const anyLoading = top => [...document.images].some(i => pending(i) && top(i));
   const go = y => window.scrollTo({top: y, left: 0, behavior: 'instant'});
   const across = r => r.right > 0 && r.left < innerWidth;
   const inView = i => { const r = i.getBoundingClientRect();
     return across(r) && r.bottom > 0 && r.top < innerHeight; };
   const inShot = i => { const r = i.getBoundingClientRect(); return across(r) && r.top + scrollY < h; };
   const settle = async () => { const stop = Math.min(end, Date.now() + %d);
-    while (Date.now() < stop && loading(inView).length) { await sleep(100); } };
+    while (Date.now() < stop && anyLoading(inView)) { await sleep(100); } };
   for (let y = 0; y < h; y += 700) { go(y); await sleep(60); await settle(); }
   go(0);
   await settle();
