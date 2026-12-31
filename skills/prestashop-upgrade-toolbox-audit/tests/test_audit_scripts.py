@@ -121,11 +121,22 @@ class CoreDiff(unittest.TestCase):
 
     def test_unknown_version_refuses(self):
         os.remove(os.path.join(self.s, "config/settings.inc.php"))
-        write(self.s, "classes/Foo.php", CHANGED)
+        write(self.s, "classes/Foo.php", CHANGED)   # a file on both sides, so the run reaches `diffed`
         rc, st, _ = run("core-diff.py", "--vanilla", self.v, "--shop", self.s)
         self.assertEqual((rc, st), (1, "no-version"))
         rc, st, _ = run("core-diff.py", "--vanilla", self.v, "--shop", self.s, "--expect-version", "1.6.1.24")
         self.assertEqual(st, "diffed")
+
+    def test_short_expected_version_selects_16_dirs(self):
+        # neither tree says its version: the one typed by hand decides the directory list, and
+        # "1.6" without its patch level is still 1.6
+        os.remove(os.path.join(self.s, "config/settings.inc.php"))
+        os.remove(os.path.join(self.v, "install/install_version.php"))
+        write(self.s, "classes/Foo.php", CHANGED)
+        _, _, full = run("core-diff.py", "--vanilla", self.v, "--shop", self.s, "--expect-version", "1.6.1.24")
+        _, st, short = run("core-diff.py", "--vanilla", self.v, "--shop", self.s, "--expect-version", "1.6")
+        self.assertEqual(st, "diffed")
+        self.assertEqual(short["DIRS"], full["DIRS"])
 
     def test_unknown_dir_refuses(self):
         write(self.s, "classes/Foo.php", CHANGED)
@@ -137,8 +148,10 @@ class CoreDiff(unittest.TestCase):
         os.remove(os.path.join(self.v, "classes/Foo.php"))
         write(self.v, "controllers/X.php", VANILLA_FILE)
         write(self.s, "classes/Foo.php", CHANGED)
-        rc, st, _ = run("core-diff.py", "--vanilla", self.v, "--shop", self.s)
+        rc, st, kv = run("core-diff.py", "--vanilla", self.v, "--shop", self.s)
         self.assertEqual((rc, st), (1, "nothing-compared"))
+        # refused before any metric: no figure that reads like a complete result
+        self.assertNotIn("FILES_COMPARED", kv)
 
 
 def admin(root, name, page):

@@ -97,6 +97,8 @@ def find_admin(root):
     out = []
     for d in sorted(os.listdir(root)):
         p = os.path.join(root, d)
+        if not os.path.isdir(p):
+            continue
         if (os.path.isfile(os.path.join(p, "index.php")) and os.path.isfile(os.path.join(p, "init.php"))
                 and os.path.isdir(os.path.join(p, "themes"))):
             out.append(d)
@@ -145,9 +147,9 @@ def main():
     version = a.expect_version or vv or sv
     explicit = a.dirs is not None
     dirs = [d for d in (a.dirs if explicit else
-                        DEFAULT_DIRS_16 if re.match(r"1\.[0-6]\.", version) else DEFAULT_DIRS).split(",") if d]
+                        DEFAULT_DIRS_16 if re.match(r"1\.[0-6](\.|$)", version) else DEFAULT_DIRS).split(",") if d]
     print("DIRS=%s" % ",".join(dirs))
-    vdirs, sdirs, rename = list(dirs), list(dirs), {}
+    vdirs, sdirs, van_to_shop = list(dirs), list(dirs), {}
     if "admin" in dirs:
         va = find_admin(a.vanilla)
         sa = [a.admin_dir] if a.admin_dir else find_admin(a.shop)
@@ -161,21 +163,24 @@ def main():
         else:
             print("ADMIN_DIR=%s -> %s" % (sa[0], va[0]))
             vdirs[vdirs.index("admin")], sdirs[sdirs.index("admin")] = va[0], sa[0]
-            rename = {va[0]: sa[0]}
+            van_to_shop = {va[0]: sa[0]}             # vanilla "admin" -> shop "admin123abc"
     missing = [d for d, x, y in zip(dirs, vdirs, sdirs)
                if not os.path.isdir(os.path.join(a.vanilla, x)) and not os.path.isdir(os.path.join(a.shop, y))]
     for d in missing:
         print("MISSING_DIR=%s" % d)
     if explicit and missing:
         print("STATUS: nothing-compared (--dirs names %s, found on neither side)" % ",".join(missing)); return 1
-    van, shop = walk(a.vanilla, vdirs, rename), walk(a.shop, sdirs)
+    van, shop = walk(a.vanilla, vdirs, van_to_shop), walk(a.shop, sdirs)
+    if not van & shop:
+        print("STATUS: nothing-compared (no file found on both sides in %s)" % ",".join(dirs)); return 1
     exc = re.compile(a.exclude) if a.exclude else None
     raw_diff = comment_only = 0
     changed = []
-    back = {v: k for k, v in rename.items()}
+    shop_to_van = {v: k for k, v in van_to_shop.items()}
     for rel in sorted(van & shop):
         top, _, rest = rel.partition(os.sep)
-        pv = os.path.join(a.vanilla, back[top], rest) if top in back else os.path.join(a.vanilla, rel)
+        pv = (os.path.join(a.vanilla, shop_to_van[top], rest) if top in shop_to_van
+              else os.path.join(a.vanilla, rel))
         ps = os.path.join(a.shop, rel)
         if open(pv, "rb").read() == open(ps, "rb").read():
             continue
@@ -210,8 +215,6 @@ def main():
         print("FILE=%d\t+%d\t-%d\t%s%s" % (c[0], c[1], c[2], c[3], "\t(excluded)" if c in excluded else ""))
     for f in added:
         print("ADDED=%s" % f)
-    if not van & shop:
-        print("STATUS: nothing-compared (no file found on both sides in %s)" % ",".join(dirs)); return 1
     print("STATUS: diffed")
     return 0
 
