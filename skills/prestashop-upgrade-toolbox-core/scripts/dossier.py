@@ -246,7 +246,8 @@ def tables(text):
         if line.lstrip().startswith("|"):
             cur.append((n, cells(line)))
         elif cur:
-            out.append(cur); cur = []
+            out.append(cur)
+            cur = []
     if cur:
         out.append(cur)
     return out
@@ -469,12 +470,14 @@ def verify(folder, write):
             elif state == "proven":
                 proven += 1
             elif status == "done":
+                log_m = LOG.search(result)
+                log_path = log_file(folder, log_m.group(0)) if log_m else None
                 why = ("no result" if not result else
                        "no dated passing STATUS line" if not (DATE.search(result) and seen
                                                             and seen[-1] in wanted) else
                        "it cites %s, which is not a file of the dossier — a result typed by hand proves only "
-                       "that someone typed it" % LOG.search(result).group(0)
-                       if LOG.search(result) and not log_file(folder, LOG.search(result).group(0)) else
+                       "that someone typed it" % log_m.group(0)
+                       if log_m and not log_path else
                        "it cites no log of logs/ whose last STATUS is %s — a result typed by hand "
                        "proves only that someone typed it" % seen[-1])
                 unproven.append("%s.md: %s — %s" % (step, label or control, why))
