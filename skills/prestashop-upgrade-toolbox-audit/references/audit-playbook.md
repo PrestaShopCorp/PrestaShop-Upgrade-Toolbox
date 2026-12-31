@@ -27,6 +27,15 @@ python3 scripts/core-diff.py --vanilla "$V" --shop "$L" \
   decision grid. `core-diff.py` compares **statements** after removing comments and all
   whitespace, refuses to run against a vanilla tree of another release, separates
   comment/format-only files, and reports libraries (`--exclude`) apart from the shop's own changes.
+- **Check what was compared before reading the figures.** The directories follow the version
+  read (`DIRS=`): the 1.6 layout for 1.5 and 1.6, `src/`, `app/`, `pdf/` and `mails/` for 1.7 and
+  later. The shop's renamed admin folder is compared with the release's `admin/` (`ADMIN_DIR=`);
+  when several folders look like it, the run stops at `admin-unknown`: pass `--admin-dir`. A
+  `--dirs` entry found on neither side, or a run where no file exists on both sides, stops at
+  `nothing-compared` rather than reporting an empty diff.
+  `vendor/` is third-party code and is not compared by default, so the run says nothing about a
+  library patched by hand: from 1.7 on, run it once more with `--dirs vendor` and explain every
+  change it reports.
 - **Then read every changed file's hunks** (`--diff-out`) and classify each file: *business*
   (behaviour the shop relies on — becomes a module specification), *operations / debug /
   security* (debug switches, logging, a disabled cache backend), *compatibility* (PHP-version
