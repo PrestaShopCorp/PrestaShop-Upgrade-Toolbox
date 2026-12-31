@@ -59,8 +59,8 @@ Consequences to plan for **before** naming a date:
   before the hop**: their `uninstall()` runs, which drops their tables and their configuration,
   and the hop still exits 0. On a real chain the list held a payment module whose table carried a
   payment eligibility per customer. Offline, the same check judged no module incompatible. So:
-  - **every hop runs offline, but for the hosts named open below**: the hop's container resolves
-    the vendor's other hosts to nowhere
+  - **every hop runs offline, except the hosts named open below**: the hop's container resolves
+    every other vendor host to nowhere
     (`--add-host <api host>:127.0.0.1` for each) — a channel of the containment registry, probed
     before the first hop. Read the hosts from the tool's own code for the version pinned; they are
     not all equal:
@@ -74,6 +74,9 @@ Consequences to plan for **before** naming a date:
         touch it, right before the hop;
       - 7.6.6 asks `api.prestashop-project.org` before it looks at the disk, so no local file is
         enough: reopen that host only, never the marketplace.
+
+      These are the two versions met on a real chain, not a closed list: a newer release may
+      behave otherwise, so read the pinned version's code every time.
 
       Whenever a host is reopened, write in `01-data.md` which one, why, the tool's version and the
       native modules it downloaded, with their versions. On the day, compare them with the last
