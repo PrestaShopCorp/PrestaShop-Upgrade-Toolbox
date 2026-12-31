@@ -192,8 +192,9 @@ the database holds:
   Discounts combine rules per customer group, product, category, quantity and date: a script
   would cover some of them, and a price is too important for that;
 - **the documents** — invoice, credit slip, delivery slip: numbers, totals and wording, opened
-  side by side;
-- **the e-mails as received** — each type the shop sends, in the mailbox, not only counted;
+  side by side (`prestashop-upgrade-toolbox-theme`, `references/restitution.md`);
+- **the e-mails as received** — each type the shop sends, in the mailbox, not only counted
+  (`prestashop-upgrade-toolbox-theme`, `references/restitution.md`);
 - **the staging carry-over** of the cutover, whose inputs are produced during the day
   (`prestashop-upgrade-toolbox-core`).
 
