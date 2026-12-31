@@ -64,7 +64,7 @@ counts, and every decisive finding turned out to be in the part it had not read.
        workstreams: the calendar is not the migration's own.
 
      The size gives the overall view of where the work lies; it is never converted into days for
-     a quote. The time actually spent is what the journal records;
+     a quote. The time actually spent is what the journal records.
    - **Questions for the merchant**.
 
    Inside a card, **every finding** — a business rule, a condition, a hard-coded ID or URL, a third
