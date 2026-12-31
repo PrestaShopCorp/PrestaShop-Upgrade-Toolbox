@@ -159,7 +159,7 @@ class AccessSurfacesTest(unittest.TestCase):
         for key in ("http /module/samplepay/validation", "http /fr/module/samplepay/validation?id_cart",
                     "http /index.php?controller=validation&fc=module&module=samplepay",
                     "redirect /modules/samplepay/validation.php"):
-            self.assertIn(key, out)
+            self.assertIn(key, out, msg="missing: %s" % key)
 
     def test_catch_all_line_does_not_cover_redirects(self):
         status, _, out = self.redirecting(inventory="http /*\tnobody\tdrop\tnoise\n")

@@ -96,7 +96,9 @@ LOG_LINE = re.compile(
 STATIC = re.compile(r"\.(css|js|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|eot|otf|mp4|webm"
                     r"|mp3|pdf)$", re.I)
 CODE_KEYS = ("fc", "module", "controller")
-# A module's front controller, in an endpoint: friendly URL (any prefix: language, subfolder) or not.
+# A module's front controller, matched on a full surface key ("http /fr/module/pay/validation?..." or
+# "http /index.php?...&fc=module&..."): friendly URL (any prefix: the "http " of the key, a language,
+# a subfolder) or not.
 MODULE_FRONT = re.compile(r"^[^?]*/module/[^/?]+/[^/?]+|\?(?:.*&)?fc=module(?:&|$)")
 FATES = ("keep", "replace", "drop")
 LIST_CAP = 60
@@ -202,6 +204,7 @@ def scan(log_lines, cron_entries, page_rx, skip_rx, include_errors, days=None):
         s = surfaces.setdefault(key, {"hits": 0, "days": set(), "ips": set(), "statuses": set(),
                                       "ua": {}, "cron": True})
         s["hits"] += 1
+    # A list, not a generator: `surfaces` is changed inside the loop.
     for key in [k for k, s in surfaces.items() if k.startswith("http ") and s["statuses"]
                 and all(300 <= x < 400 for x in s["statuses"]) and not MODULE_FRONT.search(k)]:
         surfaces["redirect " + key[len("http "):]] = surfaces.pop(key)
